@@ -1849,3 +1849,9 @@ label.shutter { display: grid; place-items: center; cursor: pointer; }
   .detail-grid, .planning-ipad, .voice-ipad, .photo-ipad { display: grid; grid-template-columns: 1fr; }
   img, textarea, input { max-width: 100%; }
 }
+
+/* Login in iPad view */
+.device-ipad .login-screen { width: 100%; max-width: 460px; margin: 0 auto; justify-content: center; padding-top: 24px; }
+.device-ipad .login-screen .brand-row { position: absolute; top: 0; left: 0; right: 0; margin: 0; padding: 24px 40px; }
+.device-ipad .login-screen { position: static; }
+.login-screen .brand-row .device-toggle { margin-left: auto; }

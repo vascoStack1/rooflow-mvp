@@ -150,6 +150,27 @@ function toSession(user: User | null | undefined): Session | null {
 }
 
 const MOBILE_QUERY = '(max-width: 767px)'
+const VIEW_KEY = 'rooflow-view'
+
+type ViewMode = 'phone' | 'ipad'
+
+// Stored view choice, independent of the login session. Without a choice: pick by screen width.
+function loadView(): ViewMode {
+  try {
+    const stored = localStorage.getItem(VIEW_KEY)
+    if (stored === 'phone' || stored === 'ipad') return stored
+  } catch { /* ignore */ }
+  return typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches ? 'ipad' : 'phone'
+}
+
+function DeviceToggle({ value, onChange }: { value: ViewMode; onChange: (view: ViewMode) => void }) {
+  return (
+    <div className="device-toggle" aria-label="Kies apparaatweergave">
+      <button type="button" className={value === 'phone' ? 'active' : ''} onClick={() => onChange('phone')}>Telefoon</button>
+      <button type="button" className={value === 'ipad' ? 'active' : ''} onClick={() => onChange('ipad')}>iPad</button>
+    </div>
+  )
+}
 
 const DEFECTS_KEY = 'rooflow.defects.v1'
 const COMPLETED_KEY = 'rooflow.completed.v1'
@@ -394,7 +415,7 @@ function Header({
   )
 }
 
-function LoginScreen() {
+function LoginScreen({ view, onViewChange }: { view: ViewMode; onViewChange: (view: ViewMode) => void }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -432,6 +453,7 @@ function LoginScreen() {
           <div className="brand-name">RooFlow</div>
           <div className="brand-sub">Schadenberg Dakwerken</div>
         </div>
+        <DeviceToggle value={view} onChange={onViewChange} />
       </div>
       <div className="login-heading">
         <div className="eyebrow">Welkom terug</div>
@@ -727,11 +749,15 @@ function IpadSidebar({
 
 function App() {
   const [screen, setScreen] = useState<Screen>('home')
-  const [deviceChoice, setDeviceMode] = useState<'phone' | 'ipad'>('ipad')
+  const [deviceChoice, setDeviceChoice] = useState<ViewMode>(loadView)
+  const setDeviceMode = (view: ViewMode) => {
+    setDeviceChoice(view)
+    try { localStorage.setItem(VIEW_KEY, view) } catch { /* ignore */ }
+  }
   const [session, setSession] = useState<Session | null>(null)
   const [authReady, setAuthReady] = useState(!supabaseConfigured)
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia(MOBILE_QUERY).matches)
-  const deviceMode: 'phone' | 'ipad' = isMobile ? 'phone' : deviceChoice
+  const deviceMode: ViewMode = isMobile ? 'phone' : deviceChoice
   const [history, setHistory] = useState<Screen[]>([])
   const [toast, setToast] = useState('')
   const [selectedPlanningId, setSelectedPlanningId] = useState<string | null>(null)
@@ -1084,10 +1110,7 @@ function App() {
             <div className="brand-name">RooFlow</div>
             <div className="brand-sub">Schadenberg Dakwerken</div>
           </div>
-          <div className="device-toggle" aria-label="Kies apparaatweergave">
-            <button className={deviceMode === 'phone' ? 'active' : ''} onClick={() => setDeviceMode('phone')}>Telefoon</button>
-            <button className={deviceMode === 'ipad' ? 'active' : ''} onClick={() => setDeviceMode('ipad')}>iPad</button>
-          </div>
+          <DeviceToggle value={deviceMode} onChange={setDeviceMode} />
           <button className="icon-button logout-button" onClick={logout} aria-label="Uitloggen"><Icon name="logout" size={20} /></button>
         </div>
         <div className="home-heading">
@@ -1443,8 +1466,8 @@ function App() {
 
   if (!supabaseConfigured) {
     return (
-      <main className="app-shell mode-phone">
-        <div className="phone device-phone">
+      <main className={`app-shell mode-${deviceMode}`}>
+        <div className={`phone device-${deviceMode}`}>
           <div className="login-screen">
             <div className="brand-row">
               <div className="brand-mark"><Icon name="roof" size={24} /></div>
@@ -1468,17 +1491,17 @@ function App() {
 
   if (!authReady) {
     return (
-      <main className="app-shell mode-phone">
-        <div className="phone device-phone"><div className="login-screen"><div className="page-intro">Laden…</div></div></div>
+      <main className={`app-shell mode-${deviceMode}`}>
+        <div className={`phone device-${deviceMode}`}><div className="login-screen"><div className="page-intro">Laden…</div></div></div>
       </main>
     )
   }
 
   if (!session) {
     return (
-      <main className="app-shell mode-phone">
-        <div className="phone device-phone">
-          <LoginScreen />
+      <main className={`app-shell mode-${deviceMode}`}>
+        <div className={`phone device-${deviceMode}`}>
+          <LoginScreen view={deviceMode} onViewChange={setDeviceMode} />
         </div>
       </main>
     )
