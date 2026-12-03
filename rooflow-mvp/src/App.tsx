@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
+import type { User } from '@supabase/supabase-js'
+import { supabase, supabaseConfigured } from './lib/supabase'
 
 type Screen =
   | 'home'
@@ -135,25 +137,16 @@ const BRANDS = ['Icopal', 'Derbigum', 'Firestone', 'Anders']
 const UNITS = ['m²', 'm¹', 'st']
 const AI_SUGGESTION: Draft = { material: 'Bitumen', type: 'Scheur', size: '1,8', unit: 'm¹', brand: '', count: '1' }
 
-type Account = { password: string; name: string; firstName: string; role: string }
-type Session = { username: string; name: string; firstName: string; role: string }
+type Session = { id: string; email: string; name: string; firstName: string; role: 'Dakdekker' | 'Kantoor' }
 
-const ACCOUNTS: Record<string, Account> = {
-  jan: { password: 'dak123', name: 'Jan de Vries', firstName: 'Jan', role: 'Dakdekker' },
-  ellen: { password: 'kantoor123', name: 'Ellen de Groot', firstName: 'Ellen', role: 'Kantoor' },
-}
-const SESSION_KEY = 'rooflow.session.v1'
-
-function loadSession(): Session | null {
-  try {
-    const raw = localStorage.getItem(SESSION_KEY)
-    if (!raw) return null
-    const value = JSON.parse(raw)
-    const account = value && typeof value.username === 'string' ? ACCOUNTS[value.username] : undefined
-    return account ? { username: value.username, name: account.name, firstName: account.firstName, role: account.role } : null
-  } catch {
-    return null
-  }
+function toSession(user: User | null | undefined): Session | null {
+  if (!user) return null
+  const email = user.email ?? ''
+  const meta = (user.user_metadata ?? {}) as { name?: unknown; role?: unknown }
+  const metaName = typeof meta.name === 'string' ? meta.name.trim() : ''
+  const name = metaName || email.split('@')[0] || 'Gebruiker'
+  const role = typeof meta.role === 'string' && meta.role.toLowerCase() === 'kantoor' ? 'Kantoor' : 'Dakdekker'
+  return { id: user.id, email, name, firstName: name.split(/\s+/)[0], role }
 }
 
 const MOBILE_QUERY = '(max-width: 767px)'
@@ -401,20 +394,34 @@ function Header({
   )
 }
 
-function LoginScreen({ onLogin }: { onLogin: (session: Session) => void }) {
-  const [username, setUsername] = useState('')
+function LoginScreen() {
+  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
 
-  const submit = (event: FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault()
-    const key = username.trim().toLowerCase()
-    const account = ACCOUNTS[key]
-    if (!account || account.password !== password) {
-      setError('Onjuiste gebruikersnaam of wachtwoord')
-      return
+    if (!supabase || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const { error: authError } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
+      if (authError) {
+        const message = authError.message.toLowerCase()
+        if (authError.code === 'invalid_credentials' || message.includes('invalid login credentials')) {
+          setError('Onjuist e-mailadres of wachtwoord')
+        } else if (message.includes('not confirmed')) {
+          setError('Bevestig eerst je e-mailadres via de link in je mailbox')
+        } else {
+          setError(`Inloggen mislukt: ${authError.message}`)
+        }
+      }
+    } catch {
+      setError('Inloggen mislukt. Controleer je internetverbinding en probeer opnieuw.')
+    } finally {
+      setBusy(false)
     }
-    onLogin({ username: key, name: account.name, firstName: account.firstName, role: account.role })
   }
 
   return (
@@ -430,17 +437,16 @@ function LoginScreen({ onLogin }: { onLogin: (session: Session) => void }) {
         <div className="eyebrow">Welkom terug</div>
         <div className="hero-title">Inloggen</div>
       </div>
-      <label className="login-field" htmlFor="login-user">
-        <span>Gebruikersnaam</span>
-        <input id="login-user" value={username} onChange={(event) => { setUsername(event.target.value); setError('') }} autoCapitalize="none" autoCorrect="off" autoComplete="username" />
+      <label className="login-field" htmlFor="login-email">
+        <span>E-mailadres</span>
+        <input id="login-email" type="email" value={email} onChange={(event) => { setEmail(event.target.value); setError('') }} autoCapitalize="none" autoCorrect="off" autoComplete="username" inputMode="email" />
       </label>
       <label className="login-field" htmlFor="login-pass">
         <span>Wachtwoord</span>
         <input id="login-pass" type="password" value={password} onChange={(event) => { setPassword(event.target.value); setError('') }} autoComplete="current-password" />
       </label>
       {error && <div className="login-error" role="alert">{error}</div>}
-      <button className="action-button primary" type="submit" disabled={!username.trim() || !password}>Inloggen</button>
-      <div className="login-note">Demo-login, geen echte beveiliging</div>
+      <button className="action-button primary" type="submit" disabled={!email.trim() || !password || busy}>{busy ? 'Bezig…' : 'Inloggen'}</button>
     </form>
   )
 }
@@ -722,7 +728,8 @@ function IpadSidebar({
 function App() {
   const [screen, setScreen] = useState<Screen>('home')
   const [deviceChoice, setDeviceMode] = useState<'phone' | 'ipad'>('ipad')
-  const [session, setSession] = useState<Session | null>(loadSession)
+  const [session, setSession] = useState<Session | null>(null)
+  const [authReady, setAuthReady] = useState(!supabaseConfigured)
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia(MOBILE_QUERY).matches)
   const deviceMode: 'phone' | 'ipad' = isMobile ? 'phone' : deviceChoice
   const [history, setHistory] = useState<Screen[]>([])
@@ -748,6 +755,29 @@ function App() {
     setToast(message)
     window.setTimeout(() => setToast(''), 2800)
   }
+
+  useEffect(() => {
+    if (!supabase) return
+    let active = true
+    supabase.auth.getSession().then(({ data }) => {
+      if (!active) return
+      setSession(toSession(data.session?.user))
+      setAuthReady(true)
+    }).catch(() => {
+      if (active) setAuthReady(true)
+    })
+    const { data: listener } = supabase.auth.onAuthStateChange((event, next) => {
+      setSession(toSession(next?.user))
+      if (event === 'SIGNED_OUT') {
+        setHistory([])
+        setScreen('home')
+      }
+    })
+    return () => {
+      active = false
+      listener.subscription.unsubscribe()
+    }
+  }, [])
 
   useEffect(() => {
     const mq = window.matchMedia(MOBILE_QUERY)
@@ -794,16 +824,9 @@ function App() {
     cancelRecording()
   }
 
-  const login = (next: Session) => {
-    saveStored(SESSION_KEY, next)
-    setSession(next)
-    setHistory([])
-    setScreen('home')
-  }
-
   const logout = () => {
     cancelRecording()
-    try { localStorage.removeItem(SESSION_KEY) } catch { /* ignore */ }
+    void supabase?.auth.signOut()
     setSession(null)
     setHistory([])
     setScreen('home')
@@ -1418,11 +1441,44 @@ function App() {
 
   const isPlanningScreen = screen.startsWith('planning')
 
+  if (!supabaseConfigured) {
+    return (
+      <main className="app-shell mode-phone">
+        <div className="phone device-phone">
+          <div className="login-screen">
+            <div className="brand-row">
+              <div className="brand-mark"><Icon name="roof" size={24} /></div>
+              <div>
+                <div className="brand-name">RooFlow</div>
+                <div className="brand-sub">Schadenberg Dakwerken</div>
+              </div>
+            </div>
+            <div className="login-heading">
+              <div className="eyebrow">Configuratie ontbreekt</div>
+              <div className="page-title">Supabase is niet ingesteld</div>
+            </div>
+            <div className="login-error" role="alert">
+              Stel <strong>VITE_SUPABASE_URL</strong> en <strong>VITE_SUPABASE_ANON_KEY</strong> in als omgevingsvariabelen (zie .env.example) en bouw of deploy de app opnieuw.
+            </div>
+          </div>
+        </div>
+      </main>
+    )
+  }
+
+  if (!authReady) {
+    return (
+      <main className="app-shell mode-phone">
+        <div className="phone device-phone"><div className="login-screen"><div className="page-intro">Laden…</div></div></div>
+      </main>
+    )
+  }
+
   if (!session) {
     return (
       <main className="app-shell mode-phone">
         <div className="phone device-phone">
-          <LoginScreen onLogin={login} />
+          <LoginScreen />
         </div>
       </main>
     )
