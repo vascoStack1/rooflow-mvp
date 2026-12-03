@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { supabase, supabaseConfigured } from './lib/supabase'
+import { addDays, deleteAppointment, getAppointments, isoWeekNumber, parseISODate, saveAppointment, startOfWeek, toISODate, type Appointment } from './agendaService'
 
 type Screen =
   | 'home'
   | 'planning'
-  | 'planning-detail'
+  | 'project-detail'
+  | 'project-new'
+  | 'project-check'
   | 'planning-method'
   | 'd-inspection'
   | 'd-defect'
@@ -42,69 +45,87 @@ type IconName =
   | 'roof'
   | 'logout'
 
-type Inspection = {
+type Project = {
   id: string
-  time: string
   name: string
+  client: string
   address: string
-  roof: string
-  area: string
-  travel: string
-  distance: string
   contact: string
   phone: string
-  access: string
-  fallProtection: boolean
-  lastInspection: string
+  roofType: string
+  /** m² */
+  area: number | null
+  notes: string
+  createdAt: string
 }
 
-const INSPECTIONS: Inspection[] = [
-  {
-    id: 'zaandam',
-    time: '08:30',
-    name: 'Bedrijfspand Zaandam',
-    address: 'Industrieweg 14, Zaandam',
-    roof: 'Bitumen plat dak',
-    area: '850 m²',
-    travel: '25 min',
-    distance: '18 km',
-    contact: 'Sander de Boer',
-    phone: '06 12 34 56 78',
-    access: 'Sleutel bij receptie, dakluik via trappenhuis B',
-    fallProtection: true,
-    lastInspection: '12 november 2024',
-  },
-  {
-    id: 'purmerend',
-    time: '11:00',
-    name: 'Basisschool De Linde',
-    address: 'Lindelaan 3, Purmerend',
-    roof: 'EPDM',
-    area: '420 m²',
-    travel: '25 min',
-    distance: '18 km',
-    contact: 'Marieke Jansen',
-    phone: '06 87 65 43 21',
-    access: 'Aanmelden bij conciërge, ladder staat in berging',
-    fallProtection: false,
-    lastInspection: '4 februari 2024',
-  },
-  {
-    id: 'amsterdam',
-    time: '14:00',
-    name: 'Loods Amsterdam-Noord',
-    address: 'Buiksloterweg 88, Amsterdam',
-    roof: 'Bitumen met lichtkoepels',
-    area: '1.200 m²',
-    travel: '35 min',
-    distance: '26 km',
-    contact: 'Niels Vermeer',
-    phone: '06 45 67 89 01',
-    access: 'Melden bij slagboom, toegang via technische ruimte',
-    fallProtection: true,
-    lastInspection: '21 augustus 2024',
-  },
-]
+type ProjectDraft = {
+  name: string
+  client: string
+  address: string
+  contact: string
+  phone: string
+  roofType: string
+  area: string
+  notes: string
+}
+
+const EMPTY_PROJECT_DRAFT: ProjectDraft = { name: '', client: '', address: '', contact: '', phone: '', roofType: '', area: '', notes: '' }
+const ROOF_TYPES = ['Bitumen plat dak', 'EPDM', 'PVC', 'Schuin dak (pannen)', 'Anders']
+const PROJECTS_KEY = 'rooflow.projects.v1'
+
+const toProjectDraft = (p: Project): ProjectDraft => ({
+  name: p.name,
+  client: p.client,
+  address: p.address,
+  contact: p.contact,
+  phone: p.phone,
+  roofType: p.roofType,
+  area: p.area == null ? '' : String(p.area).replace('.', ','),
+  notes: p.notes,
+})
+
+const draftToProjectFields = (d: ProjectDraft): Omit<Project, 'id' | 'createdAt'> => ({
+  name: d.name.trim(),
+  client: d.client.trim(),
+  address: d.address.trim(),
+  contact: d.contact.trim(),
+  phone: d.phone.trim(),
+  roofType: d.roofType.trim(),
+  area: d.area.trim() ? parseNum(d.area) : null,
+  notes: d.notes.trim(),
+})
+
+function seedProjects(): Project[] {
+  const createdAt = new Date().toISOString()
+  return [
+    { id: 'zaandam', name: 'Bedrijfspand Zaandam', client: '', address: 'Industrieweg 14, Zaandam', contact: 'Sander de Boer', phone: '06 12 34 56 78', roofType: 'Bitumen plat dak', area: 850, notes: 'Sleutel bij receptie, dakluik via trappenhuis B', createdAt },
+    { id: 'purmerend', name: 'Basisschool De Linde', client: '', address: 'Lindelaan 3, Purmerend', contact: 'Marieke Jansen', phone: '06 87 65 43 21', roofType: 'EPDM', area: 420, notes: 'Aanmelden bij conciërge, ladder staat in berging', createdAt },
+    { id: 'amsterdam', name: 'Loods Amsterdam-Noord', client: '', address: 'Buiksloterweg 88, Amsterdam', contact: 'Niels Vermeer', phone: '06 45 67 89 01', roofType: 'Bitumen met lichtkoepels', area: 1200, notes: 'Melden bij slagboom, toegang via technische ruimte', createdAt },
+  ]
+}
+
+function seedAppointments(): Appointment[] {
+  const monday = startOfWeek(new Date())
+  return [
+    { id: 'seed-1', projectId: 'zaandam', date: toISODate(monday), time: '08:30' },
+    { id: 'seed-2', projectId: 'purmerend', date: toISODate(addDays(monday, 1)), time: '11:00' },
+    { id: 'seed-3', projectId: 'amsterdam', date: toISODate(addDays(monday, 2)), time: '14:00' },
+  ]
+}
+
+// Runs once per page load: stored projects, or the demo projects the first time.
+function loadProjects(): { projects: Project[]; seeded: boolean } {
+  try {
+    const raw = localStorage.getItem(PROJECTS_KEY)
+    if (raw) {
+      const value = JSON.parse(raw)
+      if (Array.isArray(value)) return { projects: value as Project[], seeded: false }
+    }
+  } catch { /* fall through to demo data */ }
+  return { projects: seedProjects(), seeded: true }
+}
+const projectsLoad = loadProjects()
 
 const PHOTO =
   'https://images.unsplash.com/photo-1694415847950-973e7dcca94d?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixlib=rb-4.1.0&q=80&w=1080'
@@ -114,8 +135,8 @@ const STATUS_ORDER: DefectStatus[] = ['Te controleren', 'Gecontroleerd', 'Defini
 
 type Defect = {
   id: string
-  inspectionId: string | null
-  inspectionName: string
+  projectId: string | null
+  projectName: string
   material: string
   type: string
   size: number
@@ -186,6 +207,19 @@ function loadStored<T>(key: string, fallback: T): T {
   }
 }
 
+function loadDefects(): Defect[] {
+  // Older data used inspectionId/inspectionName; map it to projectId/projectName.
+  const raw = loadStored<Record<string, unknown>[]>(DEFECTS_KEY, [])
+  return raw.map((entry) => {
+    const { inspectionId, inspectionName, ...rest } = entry
+    return {
+      ...rest,
+      projectId: (rest.projectId ?? inspectionId ?? null) as string | null,
+      projectName: (rest.projectName ?? inspectionName ?? 'Geen project') as string,
+    } as Defect
+  })
+}
+
 function saveStored(key: string, value: unknown): boolean {
   try {
     localStorage.setItem(key, JSON.stringify(value))
@@ -233,6 +267,46 @@ function parseSpeech(text: string): Draft {
 
   const count = t.match(/(\d+)\s*(?:stuks|stuk|keer)(?!\p{L})/u) ?? t.match(/aantal\s*(?:van\s*)?(\d+)/)
   if (count) out.count = count[1]
+  return out
+}
+
+function parseProjectSpeech(text: string): ProjectDraft {
+  const out: ProjectDraft = { ...EMPTY_PROJECT_DRAFT }
+  const original = text.replace(/\s+/g, ' ').trim()
+  let t = original.toLowerCase()
+  t = t.replace(new RegExp(`(?<!\\p{L})(${NUM_WORD_PATTERN})\\s+komma\\s+(${NUM_WORD_PATTERN})(?!\\p{L})`, 'gu'), (_m, a: string, b: string) => `${NUM_WORDS[a]},${NUM_WORDS[b]}`)
+
+  // Client: the words after "klant" or "voor", up to a stop word, comma or number.
+  const stop = '(?=[,.;]|\\s+(?:aan|op|in|te|bij|met|van|dak|daktype|oppervlakte|adres|contact|contactpersoon|telefoon|is|heeft|en)(?!\\p{L})|\\s+\\d|$)'
+  const client = original.match(new RegExp(`(?:klant(?:naam)?\\s+(?:is\\s+|heet\\s+)?|(?<!\\p{L})voor\\s+(?!een(?!\\p{L})|het(?!\\p{L})|de(?!\\p{L})|dit(?!\\p{L}))|(?<!\\p{L})klant\\s+)([\\p{L}0-9&'’ -]+?)${stop}`, 'iu'))
+  if (client) out.client = client[1].trim()
+
+  // Address: street + number, optionally followed by the place ("in Zaandam"); else the place alone; else "adres ...".
+  const street = original.match(/(?<![\p{L}'’-])((?:\p{Lu}[\p{L}'’-]*\s)?[\p{L}'’-]*?(?:straat|laan|weg|plein|gracht|singel|dijk|kade|steeg|pad|hof|plantsoen|dreef|boulevard|park)\s+\d+\s?[a-zA-Z]?)(?![\p{L}\d])/u)
+  const place = original.match(/(?<!\p{L})(?:in|te)\s+(\p{Lu}[\p{L}-]+(?:\s\p{Lu}[\p{L}-]+)?)/u)
+  if (street) out.address = place ? `${street[1].trim()}, ${place[1]}` : street[1].trim()
+  else {
+    const explicit = original.match(/adres\s+(?:is\s+)?([^,.]+)/i)
+    if (explicit) out.address = explicit[1].trim()
+    else if (place) out.address = place[1]
+  }
+
+  const material = t.match(/bitumen|bitumineus|epdm|pvc/)
+  if (material) {
+    const label = material[0].startsWith('bitum') ? 'Bitumen' : material[0].toUpperCase()
+    out.roofType = /plat/.test(t) && label === 'Bitumen' ? 'Bitumen plat dak' : label
+  } else if (/plat dak/.test(t)) out.roofType = 'Plat dak'
+  else if (/schuin|pannen/.test(t)) out.roofType = 'Schuin dak (pannen)'
+
+  const area = t.match(/(\d+(?:[.,]\d+)*)\s*(?:vierkante\s*meter|vierkante|m²|m\s*2|m(?!\p{L}))/u) ?? t.match(/oppervlakte\s*(?:van\s*|is\s*)?(\d+(?:[.,]\d+)*)/)
+  if (area) out.area = /^\d{1,3}(\.\d{3})+$/.test(area[1]) ? area[1].replace(/\./g, '') : area[1].replace('.', ',')
+
+  const contact = original.match(/contact(?:persoon)?\s+(?:is\s+)?(\p{Lu}[\p{L}'’-]+(?:\s(?:van|de|der|den|ten|ter)){0,2}(?:\s\p{Lu}[\p{L}'’-]+)?)/u)
+  if (contact) out.contact = contact[1]
+  const phone = original.match(/(0\d(?:[\s-]?\d){8})/)
+  if (phone) out.phone = phone[1]
+
+  out.name = out.client || (out.address ? out.address.split(',')[0] : '')
   return out
 }
 
@@ -569,92 +643,222 @@ function DraftFields({ draft, onChange }: { draft: Draft; onChange: (draft: Draf
   )
 }
 
-function PlanningList({
+type EditorInit = { id?: string; projectId: string; date: string; time: string }
+
+const DAY_NAMES = ['Ma', 'Di', 'Wo', 'Do', 'Vr']
+const MONTH_NAMES = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec']
+const shortDate = (d: Date) => `${d.getDate()} ${MONTH_NAMES[d.getMonth()]}`
+
+function AgendaView({
+  appointments,
+  projects,
   completed,
-  selectedId,
-  onSelect,
+  weekOffset,
+  onWeek,
+  onNewProject,
+  onOpenProject,
+  onEditAppointment,
+  onNewAppointment,
 }: {
+  appointments: Appointment[]
+  projects: Project[]
   completed: string[]
-  selectedId: string | null
-  onSelect: (inspection: Inspection) => void
+  weekOffset: number
+  onWeek: (offset: number) => void
+  onNewProject: () => void
+  onOpenProject: (id: string) => void
+  onEditAppointment: (appointment: Appointment) => void
+  onNewAppointment: (date: string) => void
 }) {
-  const firstPending = INSPECTIONS.findIndex((inspection) => !completed.includes(inspection.id))
+  const todayIso = toISODate(new Date())
+  const monday = addDays(startOfWeek(new Date()), weekOffset * 7)
+  const days = DAY_NAMES.map((_, index) => addDays(monday, index))
+  const projectOf = (id: string) => projects.find((project) => project.id === id)
 
   return (
-    <div className="planning-list">
-      {INSPECTIONS.map((inspection, index) => {
-        const isDone = completed.includes(inspection.id)
-        const status = isDone ? 'Afgerond' : index === firstPending ? (completed.length ? 'Volgende' : 'Nu bezig') : 'Gepland'
-        return (
-          <button key={inspection.id} className={`planning-card ${selectedId === inspection.id ? 'selected' : ''}`} onClick={() => onSelect(inspection)}>
-            <div className="planning-time">{inspection.time}</div>
-            <div className="planning-card-main">
-              <div className="planning-card-head">
-                <strong>{inspection.name}</strong>
-                <span className={`planning-status ${status.toLowerCase().replace(' ', '-')}`}>{status}</span>
-              </div>
-              <div className="planning-address"><Icon name="pin" size={13} /> {inspection.address}</div>
-              <div className="planning-facts"><span>{inspection.roof}</span><i /> <span>{inspection.area}</span></div>
-              <div className="planning-route"><Icon name="route" size={14} /> {inspection.travel} · {inspection.distance}{status === 'Volgende' ? ' vanaf huidige locatie' : ''}</div>
+    <div className="screen-content agenda">
+      <div className="agenda-source"><Icon name="clock" size={15} /> Lokale agenda (PCA-koppeling in onderzoek)</div>
+      <div className="agenda-head">
+        <SectionTitle eyebrow={`Week ${isoWeekNumber(monday)}`} title="Agenda" intro={`${shortDate(days[0])} – ${shortDate(days[4])}`} />
+        <button className="action-button primary agenda-new" onClick={onNewProject}>+ Nieuw project</button>
+      </div>
+      <div className="week-nav">
+        <button onClick={() => onWeek(weekOffset - 1)} aria-label="Vorige week">‹</button>
+        <button className="today" onClick={() => onWeek(0)} disabled={weekOffset === 0}>Vandaag</button>
+        <button onClick={() => onWeek(weekOffset + 1)} aria-label="Volgende week">›</button>
+      </div>
+      <div className="week-grid">
+        {days.map((day, index) => {
+          const iso = toISODate(day)
+          const items = appointments.filter((appointment) => appointment.date === iso)
+          return (
+            <section key={iso} className={`day-col ${iso === todayIso ? 'is-today' : ''}`}>
+              <div className="day-head"><strong>{DAY_NAMES[index]}</strong><span>{shortDate(day)}</span></div>
+              {items.length === 0 && <div className="day-empty">Geen afspraken</div>}
+              {items.map((appointment) => {
+                const project = projectOf(appointment.projectId)
+                return (
+                  <button key={appointment.id} className="appt-card" onClick={() => onEditAppointment(appointment)}>
+                    <span className="appt-time">{appointment.time}</span>
+                    <strong>{project?.name ?? 'Project verwijderd'}</strong>
+                    {project?.address && <small>{project.address}</small>}
+                    {project && completed.includes(project.id) && <em>Afgerond</em>}
+                  </button>
+                )
+              })}
+              <button className="day-add" onClick={() => onNewAppointment(iso)}>+ Afspraak</button>
+            </section>
+          )
+        })}
+      </div>
+      <div className="agenda-projects-head">
+        <div className="page-title">Projecten</div>
+        <small>{projects.length} totaal</small>
+      </div>
+      {projects.length === 0 && <div className="office-empty">Nog geen projecten. Maak er een met “+ Nieuw project”.</div>}
+      <div className="project-list">
+        {projects.map((project) => (
+          <button key={project.id} className="project-card" onClick={() => onOpenProject(project.id)}>
+            <div>
+              <strong>{project.name}</strong>
+              <small>{[project.client, project.address].filter(Boolean).join(' · ') || 'Geen adres'}</small>
+              <span>{[project.roofType, project.area != null ? `${String(project.area).replace('.', ',')} m²` : ''].filter(Boolean).join(' · ')}</span>
             </div>
             <Icon name="chevron" size={17} />
           </button>
-        )
-      })}
+        ))}
+      </div>
     </div>
   )
 }
 
-function InspectionDetail({
-  inspection,
-  status,
+function AppointmentEditor({
+  initial,
+  projects,
+  onSave,
+  onDelete,
+  onOpenProject,
+  onClose,
+}: {
+  initial: EditorInit
+  projects: Project[]
+  onSave: (appointment: Appointment) => void
+  onDelete: (id: string) => void
+  onOpenProject: (id: string) => void
+  onClose: () => void
+}) {
+  const [form, setForm] = useState(initial)
+  const [error, setError] = useState('')
+  const isEdit = Boolean(initial.id)
+
+  const save = () => {
+    if (!form.projectId) return setError('Kies een project')
+    if (!form.date) return setError('Kies een datum')
+    const weekday = parseISODate(form.date).getDay()
+    if (weekday === 0 || weekday === 6) return setError('Kies een werkdag (ma–vr)')
+    if (!/^\d{2}:\d{2}$/.test(form.time)) return setError('Kies een tijd')
+    onSave({ id: form.id ?? newId(), projectId: form.projectId, date: form.date, time: form.time })
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={onClose} role="presentation">
+      <div className="modal-sheet" role="dialog" aria-modal="true" aria-label={isEdit ? 'Afspraak wijzigen' : 'Afspraak toevoegen'} onClick={(event) => event.stopPropagation()}>
+        <div className="page-title">{isEdit ? 'Afspraak wijzigen' : 'Afspraak toevoegen'}</div>
+        {projects.length === 0 ? (
+          <div className="required-note">Maak eerst een project aan.</div>
+        ) : (
+          <>
+            <label className="login-field" htmlFor="appt-project">
+              <span>Project</span>
+              <select id="appt-project" value={form.projectId} onChange={(event) => { setForm({ ...form, projectId: event.target.value }); setError('') }}>
+                {!form.projectId && <option value="">Kies een project</option>}
+                {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+              </select>
+            </label>
+            <div className="modal-row">
+              <label className="login-field" htmlFor="appt-date">
+                <span>Datum</span>
+                <input id="appt-date" type="date" value={form.date} onChange={(event) => { setForm({ ...form, date: event.target.value }); setError('') }} />
+              </label>
+              <label className="login-field" htmlFor="appt-time">
+                <span>Tijd</span>
+                <input id="appt-time" type="time" value={form.time} onChange={(event) => { setForm({ ...form, time: event.target.value }); setError('') }} />
+              </label>
+            </div>
+          </>
+        )}
+        {error && <div className="login-error" role="alert">{error}</div>}
+        <button className="action-button primary" onClick={save} disabled={projects.length === 0}>Opslaan</button>
+        {isEdit && form.projectId && <button className="action-button secondary" onClick={() => onOpenProject(form.projectId)}>Open project</button>}
+        {isEdit && <button className="action-button secondary danger" onClick={() => { if (window.confirm('Afspraak verwijderen?')) onDelete(form.id as string) }}>Verwijderen</button>}
+        <button className="action-button secondary" onClick={onClose}>Annuleren</button>
+      </div>
+    </div>
+  )
+}
+
+function ProjectForm({ draft, onChange }: { draft: ProjectDraft; onChange: (draft: ProjectDraft) => void }) {
+  const set = (patch: Partial<ProjectDraft>) => onChange({ ...draft, ...patch })
+  const field = (id: keyof ProjectDraft, label: string, extra: { type?: string; inputMode?: 'decimal' | 'tel'; list?: string; autoComplete?: string } = {}) => (
+    <label className="login-field" htmlFor={`pf-${id}`}>
+      <span>{label}</span>
+      <input id={`pf-${id}`} value={draft[id]} onChange={(event) => set({ [id]: event.target.value } as Partial<ProjectDraft>)} {...extra} />
+    </label>
+  )
+  return (
+    <div className="project-form">
+      {field('name', 'Projectnaam *')}
+      {field('client', 'Klant')}
+      {field('address', 'Adres')}
+      {field('contact', 'Contactpersoon')}
+      {field('phone', 'Telefoon', { type: 'tel', inputMode: 'tel' })}
+      {field('roofType', 'Daktype', { list: 'roof-types' })}
+      <datalist id="roof-types">{ROOF_TYPES.map((type) => <option key={type} value={type} />)}</datalist>
+      {field('area', 'Oppervlakte (m²)', { inputMode: 'decimal' })}
+      <label className="login-field wide" htmlFor="pf-notes">
+        <span>Notities</span>
+        <textarea id="pf-notes" rows={3} value={draft.notes} onChange={(event) => set({ notes: event.target.value })} />
+      </label>
+    </div>
+  )
+}
+
+function ProjectDetail({
+  project,
+  defects,
   safety,
   onToggleSafety,
-  onNavigate,
+  onUpdate,
+  onPlan,
   onStart,
 }: {
-  inspection: Inspection
-  status: string
+  project: Project
+  defects: Defect[]
   safety: Record<string, boolean>
   onToggleSafety: (item: string) => void
-  onNavigate: () => void
+  onUpdate: (id: string, fields: Omit<Project, 'id' | 'createdAt'>) => void
+  onPlan: () => void
   onStart: () => void
 }) {
+  const [form, setForm] = useState<ProjectDraft>(() => toProjectDraft(project))
+  const change = (next: ProjectDraft) => {
+    setForm(next)
+    onUpdate(project.id, draftToProjectFields(next))
+  }
   return (
-    <div className="inspection-detail-screen">
-      <div className="detail-heading">
-        <div><span>{inspection.time} · Vandaag</span><strong>{inspection.name}</strong><small>{inspection.address}</small></div>
-        <span className={`planning-status ${status.toLowerCase().replace(' ', '-')}`}>{status}</span>
-      </div>
-      <div className="static-map">
-        <i className="road r1" /><i className="road r2" /><i className="road r3" />
-        <div className="map-label">{inspection.address.split(',')[0]}</div>
-        <div className="map-pin"><Icon name="pin" size={24} /></div>
-        <button onClick={onNavigate}><Icon name="route" size={17} /> Navigeer</button>
-      </div>
-      <div className="detail-grid">
-        <section className="detail-card customer-card">
-          <div className="detail-card-title">Klant & toegang</div>
-          <div className="contact-row">
-            <div><small>Contactpersoon</small><strong>{inspection.contact}</strong><span>{inspection.phone}</span></div>
-            <button onClick={() => { window.location.href = `tel:${inspection.phone.replaceAll(' ', '')}` }} aria-label={`Bel ${inspection.contact}`}><Icon name="phone" size={19} /></button>
+    <div className="project-detail">
+      <SectionTitle eyebrow={`Aangemaakt op ${new Date(project.createdAt).toLocaleDateString('nl-NL')}`} title={form.name.trim() || project.name} intro="Wijzigingen worden automatisch opgeslagen." />
+      <ProjectForm draft={form} onChange={change} />
+      <section className="detail-card project-defects">
+        <div className="detail-card-title">Gebreken van dit project ({defects.length})</div>
+        {defects.length === 0 && <small className="sidebar-empty">Nog geen gebreken geregistreerd.</small>}
+        {defects.map((defect) => (
+          <div className="project-defect" key={defect.id}>
+            <strong>{defect.type}</strong>
+            <span>{defect.material || 'Materiaal onbekend'} · {fmtSize(defect)}</span>
+            <b>{defect.status}</b>
           </div>
-          <div className="access-note"><Icon name="pin" size={17} /><div><small>Toegangsinfo</small><span>{inspection.access}</span></div></div>
-        </section>
-        <section className="detail-card roof-card">
-          <div className="detail-card-title">Dakgegevens</div>
-          <div className="roof-facts">
-            <div><span>Daktype</span><strong>{inspection.roof}</strong></div>
-            <div><span>Oppervlakte</span><strong>{inspection.area}</strong></div>
-            <div><span>Valbeveiliging</span><strong>{inspection.fallProtection ? 'Ja' : 'Nee'}</strong></div>
-            <div><span>Laatste inspectie</span><strong>{inspection.lastInspection}</strong></div>
-          </div>
-        </section>
-      </div>
-      <section className="detail-card previous-defects">
-        <div className="detail-card-title">Bekende gebreken vorige inspectie</div>
-        <div><span className="defect-bullet">01</span><strong>Scheurvorming dakrand</strong><small>1,4 m¹</small><b>Opnieuw controleren</b></div>
-        <div><span className="defect-bullet">02</span><strong>Blaasvorming bitumen</strong><small>0,8 m²</small><b>Opnieuw controleren</b></div>
+        ))}
       </section>
       <section className="detail-card safety-card">
         <div className="detail-card-title"><Icon name="shield" size={17} /> Veiligheidscheck</div>
@@ -666,12 +870,13 @@ function InspectionDetail({
           ))}
         </div>
       </section>
+      <Button variant="secondary" onClick={onPlan}>Afspraak inplannen</Button>
       <Button onClick={onStart}>Start inspectie</Button>
     </div>
   )
 }
 
-function MethodPicker({ inspection, onPick }: { inspection: Inspection; onPick: (screen: Screen) => void }) {
+function MethodPicker({ inspection, onPick }: { inspection: Project; onPick: (screen: Screen) => void }) {
   const methods: { title: string; sub: string; icon: IconName; target: Screen; tone: string }[] = [
     { title: 'Vaste velden', sub: 'Snel registreren', icon: 'list', target: 'd-defect', tone: 'd-green' },
     { title: 'Spraak', sub: 'Vertel wat je ziet', icon: 'mic', target: 'e-record', tone: 'e-petrol' },
@@ -679,7 +884,7 @@ function MethodPicker({ inspection, onPick }: { inspection: Inspection; onPick: 
   ]
   return (
     <div className="method-picker">
-      <SectionTitle eyebrow={`${inspection.time} · ${inspection.name}`} title="Hoe wil je inspecteren?" intro="De locatiegegevens zijn al voor je ingevuld." />
+      <SectionTitle eyebrow={inspection.name} title="Hoe wil je inspecteren?" intro="De projectgegevens zijn al gekoppeld." />
       <div className="method-grid">
         {methods.map((method) => (
           <button key={method.title} className={`method-card ${method.tone}`} onClick={() => onPick(method.target)}>
@@ -702,11 +907,11 @@ function IpadSidebar({
 }: {
   screen: Screen
   onNavigate: (screen: Screen) => void
-  activeInspection?: Inspection
+  activeInspection?: Project
   defects: Defect[]
   user: Session
 }) {
-  const scoped = activeInspection ? defects.filter((defect) => defect.inspectionId === activeInspection.id) : defects
+  const scoped = activeInspection ? defects.filter((defect) => defect.projectId === activeInspection.id) : defects
   const recent = scoped.slice(0, 3)
 
   return (
@@ -760,10 +965,16 @@ function App() {
   const deviceMode: ViewMode = isMobile ? 'phone' : deviceChoice
   const [history, setHistory] = useState<Screen[]>([])
   const [toast, setToast] = useState('')
-  const [selectedPlanningId, setSelectedPlanningId] = useState<string | null>(null)
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
+  const [projects, setProjects] = useState<Project[]>(projectsLoad.projects)
+  const [projectDraft, setProjectDraft] = useState<ProjectDraft>(EMPTY_PROJECT_DRAFT)
+  const [appointments, setAppointments] = useState<Appointment[]>([])
+  const [weekOffset, setWeekOffset] = useState(0)
+  const [editor, setEditor] = useState<EditorInit | null>(null)
+  const [voiceMode, setVoiceMode] = useState<'defect' | 'project'>('defect')
   const [activeInspectionId, setActiveInspectionId] = useState<string | null>(null)
   const [completedInspections, setCompletedInspections] = useState<string[]>(() => loadStored<string[]>(COMPLETED_KEY, []))
-  const [defects, setDefects] = useState<Defect[]>(() => loadStored<Defect[]>(DEFECTS_KEY, []))
+  const [defects, setDefects] = useState<Defect[]>(loadDefects)
   const [safety, setSafety] = useState<Record<string, boolean>>({ Helm: false, Harnas: false, Ladder: false })
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT)
   const [draftPhoto, setDraftPhoto] = useState<string | null>(null)
@@ -817,6 +1028,21 @@ function App() {
   }, [defects])
 
   useEffect(() => {
+    if (!saveStored(PROJECTS_KEY, projects)) showToast('Opslaan mislukt: opslag is vol')
+  }, [projects])
+
+  const refreshAgenda = async () => setAppointments(await getAppointments())
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        if (projectsLoad.seeded) for (const appointment of seedAppointments()) await saveAppointment(appointment)
+        await refreshAgenda()
+      } catch { /* agenda unavailable: show an empty agenda */ }
+    })()
+  }, [])
+
+  useEffect(() => {
     saveStored(COMPLETED_KEY, completedInspections)
   }, [completedInspections])
 
@@ -831,7 +1057,10 @@ function App() {
   const navigate = (next: Screen) => {
     const flowOf = (s: Screen) => (/^[def]-/.test(s) ? s[0] : 'x')
     const entry: Partial<Record<Screen, string>> = { 'd-defect': 'd', 'e-record': 'e', 'f-camera': 'f' }
-    if (entry[next] && flowOf(screen) !== entry[next]) resetDraft()
+    if (entry[next] && flowOf(screen) !== entry[next]) {
+      resetDraft()
+      if (next === 'e-record') setVoiceMode('defect')
+    }
     setHistory((current) => [...current, screen])
     setScreen(next)
   }
@@ -876,23 +1105,67 @@ function App() {
     showToast(message)
   }
 
-  const selectPlanningInspection = (inspection: Inspection) => {
-    setSelectedPlanningId(inspection.id)
-    if (deviceMode === 'phone') navigate('planning-detail')
+  const activeInspection = projects.find((project) => project.id === activeInspectionId)
+  const selectedProject = projects.find((project) => project.id === selectedProjectId)
+  const projectLabel = (defect: Defect) => projects.find((project) => project.id === defect.projectId)?.name ?? defect.projectName
+
+  const openProject = (id: string) => {
+    setSelectedProjectId(id)
+    setEditor(null)
+    navigate('project-detail')
   }
 
-  const beginInspection = (inspection: Inspection) => {
-    setActiveInspectionId(inspection.id)
+  const beginInspection = (project: Project) => {
+    setActiveInspectionId(project.id)
     navigate('planning-method')
   }
 
-  const activeInspection = INSPECTIONS.find((inspection) => inspection.id === activeInspectionId)
-  const selectedInspection = INSPECTIONS.find((inspection) => inspection.id === selectedPlanningId)
-  const planningStatus = (inspection: Inspection) => {
-    if (completedInspections.includes(inspection.id)) return 'Afgerond'
-    const firstPending = INSPECTIONS.findIndex((item) => !completedInspections.includes(item.id))
-    const index = INSPECTIONS.findIndex((item) => item.id === inspection.id)
-    return index === firstPending ? (completedInspections.length ? 'Volgende' : 'Nu bezig') : 'Gepland'
+  const updateProject = (id: string, fields: Omit<Project, 'id' | 'createdAt'>) =>
+    setProjects((current) => current.map((project) => (project.id === id ? { ...project, ...fields, name: fields.name || project.name } : project)))
+
+  const newProject = () => {
+    setProjectDraft(EMPTY_PROJECT_DRAFT)
+    navigate('project-new')
+  }
+
+  const startProjectVoice = () => {
+    navigate('e-record')
+    setVoiceMode('project')
+  }
+
+  const saveProject = () => {
+    const project: Project = { id: newId(), ...draftToProjectFields(projectDraft), createdAt: new Date().toISOString() }
+    setProjects((current) => [project, ...current])
+    setProjectDraft(EMPTY_PROJECT_DRAFT)
+    setTranscript('')
+    setSelectedProjectId(project.id)
+    setHistory((current) => current.filter((item) => !/^(project-new|project-check|e-)/.test(item)))
+    setScreen('project-detail')
+    showToast('Project opgeslagen')
+  }
+
+  const saveAppt = async (appointment: Appointment) => {
+    try {
+      await saveAppointment(appointment)
+      await refreshAgenda()
+      const weeks = Math.round((startOfWeek(parseISODate(appointment.date)).getTime() - startOfWeek(new Date()).getTime()) / 604800000)
+      setWeekOffset(weeks)
+      setEditor(null)
+      showToast('Afspraak opgeslagen')
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Afspraak opslaan mislukt')
+    }
+  }
+
+  const removeAppt = async (id: string) => {
+    try {
+      await deleteAppointment(id)
+      await refreshAgenda()
+      setEditor(null)
+      showToast('Afspraak verwijderd')
+    } catch {
+      showToast('Afspraak verwijderen mislukt')
+    }
   }
 
   useEffect(() => {
@@ -1025,8 +1298,8 @@ function App() {
   const saveDefect = (source: Defect['source']) => {
     const defect: Defect = {
       id: newId(),
-      inspectionId: activeInspection?.id ?? null,
-      inspectionName: activeInspection?.name ?? 'Geen locatie',
+      projectId: activeInspection?.id ?? null,
+      projectName: activeInspection?.name ?? 'Geen project',
       material: draft.material,
       type: draft.type,
       size: parseNum(draft.size),
@@ -1056,9 +1329,9 @@ function App() {
     const payload = {
       system: 'RooFlow',
       exportedAt: new Date().toISOString(),
-      inspections: INSPECTIONS.filter((inspection) => defects.some((defect) => defect.inspectionId === inspection.id)).map((inspection) => ({
-        ...inspection,
-        completed: completedInspections.includes(inspection.id),
+      projects: projects.filter((project) => defects.some((defect) => defect.projectId === project.id)).map((project) => ({
+        ...project,
+        completed: completedInspections.includes(project.id),
       })),
       defects,
     }
@@ -1075,8 +1348,10 @@ function App() {
   }
 
   const titleByScreen: Partial<Record<Screen, string>> = {
-    planning: 'Planning vandaag',
-    'planning-detail': 'Inspectiedetails',
+    planning: 'Agenda',
+    'project-detail': 'Project',
+    'project-new': 'Nieuw project',
+    'project-check': 'Controle project',
     'planning-method': 'Start inspectie',
     'd-inspection': 'Vaste velden',
     'd-defect': 'Nieuw gebrek',
@@ -1093,6 +1368,8 @@ function App() {
 
   const sizeStep = (delta: number) =>
     setDraft((current) => ({ ...current, size: fmtNum(Math.max(0, Number((parseNum(current.size) + delta).toFixed(1)))) }))
+
+  const todayCount = appointments.filter((appointment) => appointment.date === toISODate(new Date())).length
 
   let content: ReactNode
 
@@ -1130,11 +1407,11 @@ function App() {
             </button>
           ))}
         </div>
-        <button className="today-card" onClick={() => { setSelectedPlanningId(null); navigate('planning') }}>
+        <button className="today-card" onClick={() => { setWeekOffset(0); navigate('planning') }}>
           <div className="today-icon"><Icon name="building" size={22} /></div>
           <div>
             <div className="small-label">Vandaag</div>
-            <div className="today-title">{completedInspections.length ? `${completedInspections.length} van 3 afgerond` : '3 inspecties gepland'}</div>
+            <div className="today-title">{todayCount ? `${todayCount} ${todayCount === 1 ? 'afspraak' : 'afspraken'}` : 'Geen afspraken'} · Agenda</div>
           </div>
           <Icon name="chevron" size={18} />
         </button>
@@ -1150,58 +1427,67 @@ function App() {
       </div>
     )
   } else if (screen === 'planning') {
-    content = deviceMode === 'ipad' ? (
-      <div className="planning-ipad">
-        <div className="planning-ipad-list">
-          <SectionTitle eyebrow="Di 3 november" title="Planning vandaag" intro="3 inspecties · ± 1 u 45 min reistijd" />
-          <PlanningList completed={completedInspections} selectedId={selectedPlanningId} onSelect={selectPlanningInspection} />
-        </div>
-        <div className="planning-ipad-detail">
-          {selectedInspection ? (
-            <InspectionDetail
-              inspection={selectedInspection}
-              status={planningStatus(selectedInspection)}
-              safety={safety}
-              onToggleSafety={(item) => setSafety((current) => ({ ...current, [item]: !current[item] }))}
-              onNavigate={() => showToast('Opent Google Maps / Apple Kaarten')}
-              onStart={() => beginInspection(selectedInspection)}
-            />
-          ) : (
-            <div className="planning-empty"><span><Icon name="building" size={30} /></span><strong>Selecteer een inspectie</strong><p>Bekijk hier de locatie, klantgegevens en veiligheidsinformatie.</p></div>
-          )}
-        </div>
-      </div>
-    ) : (
-      <div className="screen-content planning-phone">
-        <SectionTitle eyebrow="Di 3 november" title="Planning vandaag" intro="3 inspecties · ± 1 u 45 min reistijd" />
-        <PlanningList completed={completedInspections} selectedId={selectedPlanningId} onSelect={selectPlanningInspection} />
-      </div>
-    )
-  } else if (screen === 'planning-detail') {
-    const inspection = selectedInspection ?? INSPECTIONS[0]
     content = (
-      <div className="screen-content detail-phone">
-        <InspectionDetail
-          inspection={inspection}
-          status={planningStatus(inspection)}
+      <AgendaView
+        appointments={appointments}
+        projects={projects}
+        completed={completedInspections}
+        weekOffset={weekOffset}
+        onWeek={setWeekOffset}
+        onNewProject={newProject}
+        onOpenProject={openProject}
+        onEditAppointment={(appointment) => setEditor({ id: appointment.id, projectId: appointment.projectId, date: appointment.date, time: appointment.time })}
+        onNewAppointment={(date) => setEditor({ projectId: projects[0]?.id ?? '', date, time: '09:00' })}
+      />
+    )
+  } else if (screen === 'project-detail') {
+    content = selectedProject ? (
+      <div className="screen-content project-screen">
+        <ProjectDetail
+          key={selectedProject.id}
+          project={selectedProject}
+          defects={defects.filter((defect) => defect.projectId === selectedProject.id)}
           safety={safety}
           onToggleSafety={(item) => setSafety((current) => ({ ...current, [item]: !current[item] }))}
-          onNavigate={() => showToast('Opent Google Maps / Apple Kaarten')}
-          onStart={() => beginInspection(inspection)}
+          onUpdate={updateProject}
+          onPlan={() => setEditor({ projectId: selectedProject.id, date: toISODate(new Date()), time: '09:00' })}
+          onStart={() => beginInspection(selectedProject)}
         />
+      </div>
+    ) : (
+      <div className="screen-content"><div className="office-empty">Project niet gevonden.</div></div>
+    )
+  } else if (screen === 'project-new') {
+    content = (
+      <div className="screen-content project-screen">
+        <SectionTitle eyebrow="Planning" title="Nieuw project" intro="Vul de gegevens in of spreek ze in." />
+        <Button variant="secondary" icon="mic" onClick={startProjectVoice}>Spreek in</Button>
+        <ProjectForm draft={projectDraft} onChange={setProjectDraft} />
+        {!projectDraft.name.trim() && <div className="required-note">Vul een projectnaam in.</div>}
+        <Button disabled={!projectDraft.name.trim()} onClick={saveProject}>Opslaan</Button>
+      </div>
+    )
+  } else if (screen === 'project-check') {
+    content = (
+      <div className="screen-content project-screen">
+        <SectionTitle eyebrow="Controle" title="Klopt dit zo?" intro="Pas de herkende velden aan als dat nodig is." />
+        <ProjectForm draft={projectDraft} onChange={setProjectDraft} />
+        {!projectDraft.name.trim() && <div className="required-note">Vul een projectnaam in.</div>}
+        <Button icon="check" disabled={!projectDraft.name.trim()} onClick={saveProject}>Bevestig</Button>
+        <Button variant="secondary" onClick={startProjectVoice}>Opnieuw inspreken</Button>
       </div>
     )
   } else if (screen === 'planning-method') {
     content = (
       <div className="screen-content method-screen">
         <MethodPicker
-          inspection={activeInspection ?? selectedInspection ?? INSPECTIONS[0]}
+          inspection={(activeInspection ?? selectedProject ?? projects[0]) as Project}
           onPick={(target) => navigate(target === 'd-defect' && deviceMode === 'phone' ? 'd-inspection' : target)}
         />
       </div>
     )
   } else if (screen === 'd-inspection') {
-    const scoped = activeInspection ? defects.filter((defect) => defect.inspectionId === activeInspection.id) : defects
+    const scoped = activeInspection ? defects.filter((defect) => defect.projectId === activeInspection.id) : defects
     content = (
       <div className="screen-content">
         <SectionTitle eyebrow="Vaste velden" title={activeInspection?.name ?? 'Losse gebreken'} intro={activeInspection?.address ?? 'Geen locatie gekoppeld'} />
@@ -1277,11 +1563,11 @@ function App() {
           <div className="office-empty">Nog geen gebreken. Registreer er een via Vaste velden, Spraak of Foto.</div>
         ) : deviceMode === 'ipad' ? (
           <div className="office-table live">
-            <div className="office-table-head"><span>Foto</span><span>Locatie</span><span>Type</span><span>Materiaal</span><span>Maat</span><span>Merk</span><span>Aantal</span><span>Status</span></div>
+            <div className="office-table-head"><span>Foto</span><span>Project</span><span>Type</span><span>Materiaal</span><span>Maat</span><span>Merk</span><span>Aantal</span><span>Status</span></div>
             {defects.map((defect) => (
               <div className="office-table-row" key={defect.id}>
                 {thumb(defect)}
-                <span>{defect.inspectionName}</span>
+                <span>{projectLabel(defect)}</span>
                 <span>{defect.type}</span>
                 <span>{defect.material || '—'}</span>
                 <span>{fmtSize(defect)}</span>
@@ -1296,7 +1582,7 @@ function App() {
             {defects.map((defect, index) => (
               <div className="office-row" key={defect.id}>
                 {defect.photo ? thumb(defect) : <div className="office-index">{String(defects.length - index).padStart(2, '0')}</div>}
-                <div className="office-copy"><small>{defect.inspectionName}</small><strong>{defect.type}</strong><span>{defect.material || 'Materiaal onbekend'} · {fmtSize(defect)}{defect.brand ? ` · ${defect.brand}` : ''}</span></div>
+                <div className="office-copy"><small>{projectLabel(defect)}</small><strong>{defect.type}</strong><span>{defect.material || 'Materiaal onbekend'} · {fmtSize(defect)}{defect.brand ? ` · ${defect.brand}` : ''}</span></div>
                 <button className={`status-button ${statusClass(defect.status)}`} onClick={() => cycleStatus(defect.id)}>{defect.status}</button>
               </div>
             ))}
@@ -1336,10 +1622,15 @@ function App() {
       </div>
     </>
     const live = parseSpeech(transcript)
+    const projectLive = parseProjectSpeech(transcript)
+    const projectVoice = voiceMode === 'project'
+    const voiceTitle = projectVoice
+      ? <SectionTitle eyebrow="Nieuw project · Spraak" title="Vertel over het project" intro="Noem klant, adres, daktype en oppervlakte. Tik op de microfoon om te starten en opnieuw om te stoppen." />
+      : <SectionTitle eyebrow={activeInspection ? `${activeInspection.name} · Spraak` : 'Spraak'} title="Vertel wat je ziet" intro="Tik op de microfoon, spreek je waarneming in en tik opnieuw om te stoppen." />
     content = deviceMode === 'ipad' ? (
       <div className={`voice-ipad ${recording ? 'is-recording' : ''}`}>
         <div className="voice-ipad-left">
-          <SectionTitle eyebrow={activeInspection ? `${activeInspection.name} · Spraak` : 'Spraak'} title="Vertel wat je ziet" intro="Tik op de microfoon, spreek je waarneming in en tik opnieuw om te stoppen." />
+          {voiceTitle}
           {microphone}
         </div>
         <div className="live-transcript">
@@ -1349,18 +1640,29 @@ function App() {
           </div>
           <div className="live-fields-title"><Icon name="sparkles" size={17} /> Herkende velden</div>
           <div className="live-fields">
-            <div><span>Materiaal</span><strong>{live.material || '—'}</strong></div>
-            <div><span>Maat</span><strong>{live.size ? `${live.size} ${live.unit}` : '—'}</strong></div>
-            <div><span>Merk</span><strong>{live.brand || '—'}</strong></div>
-            <div><span>Aantal</span><strong>{live.count || '—'}</strong></div>
+            {projectVoice ? (
+              <>
+                <div><span>Klant</span><strong>{projectLive.client || '—'}</strong></div>
+                <div><span>Adres</span><strong>{projectLive.address || '—'}</strong></div>
+                <div><span>Daktype</span><strong>{projectLive.roofType || '—'}</strong></div>
+                <div><span>Oppervlakte</span><strong>{projectLive.area ? `${projectLive.area} m²` : '—'}</strong></div>
+              </>
+            ) : (
+              <>
+                <div><span>Materiaal</span><strong>{live.material || '—'}</strong></div>
+                <div><span>Maat</span><strong>{live.size ? `${live.size} ${live.unit}` : '—'}</strong></div>
+                <div><span>Merk</span><strong>{live.brand || '—'}</strong></div>
+                <div><span>Aantal</span><strong>{live.count || '—'}</strong></div>
+              </>
+            )}
           </div>
         </div>
       </div>
     ) : (
       <div className={`voice-screen ${recording ? 'is-recording' : ''}`}>
-        <SectionTitle eyebrow={activeInspection ? `${activeInspection.name} · Spraak` : 'Spraak'} title="Vertel wat je ziet" intro="Tik op de microfoon, spreek je waarneming in en tik opnieuw om te stoppen." />
+        {voiceTitle}
         {microphone}
-        <div className="voice-tip"><Icon name="sparkles" size={18} /> Noem materiaal, merk, maat en aantal voor het beste resultaat.</div>
+        <div className="voice-tip"><Icon name="sparkles" size={18} /> {projectVoice ? 'Noem klant, adres, daktype en oppervlakte voor het beste resultaat.' : 'Noem materiaal, merk, maat en aantal voor het beste resultaat.'}</div>
       </div>
     )
   } else if (screen === 'e-loading' || screen === 'f-loading') {
@@ -1376,7 +1678,9 @@ function App() {
       </div>
     )
   } else if (screen === 'e-transcript') {
-    const found = Object.entries(parseSpeech(transcript)).filter(([key, value]) => key !== 'unit' && value).length
+    const found = voiceMode === 'project'
+      ? Object.entries(parseProjectSpeech(transcript)).filter(([key, value]) => ['client', 'address', 'roofType', 'area', 'contact', 'phone'].includes(key) && value).length
+      : Object.entries(parseSpeech(transcript)).filter(([key, value]) => key !== 'unit' && value).length
     content = (
       <div className="screen-content">
         <SectionTitle eyebrow="Automatisch uitgeschreven" title="Transcriptie" intro="Controleer de tekst en pas hem aan waar nodig." />
@@ -1386,7 +1690,15 @@ function App() {
         </div>
         <div className="detected"><Icon name="sparkles" size={17} /> {found} {found === 1 ? 'veld' : 'velden'} herkend</div>
         <div className="button-stack">
-          <Button disabled={!transcript.trim()} onClick={() => { setDraft({ ...parseSpeech(transcript), count: parseSpeech(transcript).count || '1' }); navigate('e-check') }}>Velden invullen</Button>
+          <Button disabled={!transcript.trim()} onClick={() => {
+            if (voiceMode === 'project') {
+              setProjectDraft(parseProjectSpeech(transcript))
+              navigate('project-check')
+            } else {
+              setDraft({ ...parseSpeech(transcript), count: parseSpeech(transcript).count || '1' })
+              navigate('e-check')
+            }
+          }}>Velden invullen</Button>
           <Button variant="secondary" onClick={() => { setTranscript(''); setSeconds(0); navigate('e-record') }}>Opnieuw</Button>
         </div>
       </div>
@@ -1462,7 +1774,7 @@ function App() {
     )
   }
 
-  const isPlanningScreen = screen.startsWith('planning')
+  const isPlanningScreen = /^(planning|project)/.test(screen) || (voiceMode === 'project' && screen.startsWith('e-'))
 
   if (!supabaseConfigured) {
     return (
@@ -1508,8 +1820,8 @@ function App() {
   }
 
   const tabs: { label: string; icon: IconName; target: Screen; active: boolean }[] = [
-    { label: 'Planning', icon: 'building', target: 'planning', active: screen.startsWith('planning') },
-    { label: 'Nieuw gebrek', icon: 'plus', target: 'd-defect', active: /^[def]-/.test(screen) && screen !== 'd-office' },
+    { label: 'Planning', icon: 'building', target: 'planning', active: isPlanningScreen },
+    { label: 'Nieuw gebrek', icon: 'plus', target: 'd-defect', active: !isPlanningScreen && /^[def]-/.test(screen) && screen !== 'd-office' },
     { label: 'Kantoor', icon: 'list', target: 'd-office', active: screen === 'd-office' },
   ]
 
@@ -1517,7 +1829,7 @@ function App() {
     <main className={`app-shell mode-${deviceMode}`}>
       <div className={`phone device-${deviceMode} ${isMobile ? 'has-tabbar' : ''}`}>
         {screen !== 'home' && deviceMode === 'ipad' && !isPlanningScreen && <IpadSidebar screen={screen} activeInspection={activeInspection} defects={defects} user={session} onNavigate={(next) => next === 'home' ? goHome() : navigate(next)} />}
-        <div className={screen !== 'home' && deviceMode === 'ipad' && !isPlanningScreen ? 'ipad-workspace' : ''}>
+        <div className={screen !== 'home' && deviceMode === 'ipad' && !isPlanningScreen ? 'ipad-workspace' : 'screen-frame'}>
           {screen !== 'home' && <Header onBack={goBack} onHome={goHome} onLogout={logout} label={titleByScreen[screen] ?? ''} user={`${session.name} · ${session.role}`} />}
           <div className="screen-slide" key={screen}>{content}</div>
         </div>
@@ -1530,6 +1842,16 @@ function App() {
               </button>
             ))}
           </nav>
+        )}
+        {editor && (
+          <AppointmentEditor
+            initial={editor}
+            projects={projects}
+            onSave={saveAppt}
+            onDelete={removeAppt}
+            onOpenProject={openProject}
+            onClose={() => setEditor(null)}
+          />
         )}
         {toast && <div className="toast"><span><Icon name="check" size={17} /></span>{toast}</div>}
       </div>
