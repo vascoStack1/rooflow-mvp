@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 
 type Screen =
   | 'home'
@@ -38,6 +38,7 @@ type IconName =
   | 'shield'
   | 'route'
   | 'roof'
+  | 'logout'
 
 type Inspection = {
   id: string
@@ -133,6 +134,29 @@ const TYPES = ['Scheur', 'Vocht', 'Loszittend', 'Corrosie', 'Blaasvorming']
 const BRANDS = ['Icopal', 'Derbigum', 'Firestone', 'Anders']
 const UNITS = ['m²', 'm¹', 'st']
 const AI_SUGGESTION: Draft = { material: 'Bitumen', type: 'Scheur', size: '1,8', unit: 'm¹', brand: '', count: '1' }
+
+type Account = { password: string; name: string; firstName: string; role: string }
+type Session = { username: string; name: string; firstName: string; role: string }
+
+const ACCOUNTS: Record<string, Account> = {
+  jan: { password: 'dak123', name: 'Jan de Vries', firstName: 'Jan', role: 'Dakdekker' },
+  ellen: { password: 'kantoor123', name: 'Ellen de Groot', firstName: 'Ellen', role: 'Kantoor' },
+}
+const SESSION_KEY = 'rooflow.session.v1'
+
+function loadSession(): Session | null {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY)
+    if (!raw) return null
+    const value = JSON.parse(raw)
+    const account = value && typeof value.username === 'string' ? ACCOUNTS[value.username] : undefined
+    return account ? { username: value.username, name: account.name, firstName: account.firstName, role: account.role } : null
+  } catch {
+    return null
+  }
+}
+
+const MOBILE_QUERY = '(max-width: 767px)'
 
 const DEFECTS_KEY = 'rooflow.defects.v1'
 const COMPLETED_KEY = 'rooflow.completed.v1'
@@ -331,6 +355,7 @@ function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
         <path d="M8 19h3a3 3 0 0 0 3-3V8a3 3 0 0 1 3-3" />
       </>
     ),
+    logout: <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />,
     roof: (
       <>
         <path d="m2.5 12 9.5-8 9.5 8" />
@@ -345,11 +370,15 @@ function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
 function Header({
   onBack,
   onHome,
+  onLogout,
   label,
+  user,
 }: {
   onBack: () => void
   onHome: () => void
+  onLogout: () => void
   label: string
+  user: string
 }) {
   return (
     <div className="topbar">
@@ -358,12 +387,61 @@ function Header({
       </button>
       <div className="topbar-center">
         <div className="topbar-label">{label}</div>
-        <div className="topbar-user">Jan de Vries · Dakdekker</div>
+        <div className="topbar-user">{user}</div>
       </div>
-      <button className="icon-button" onClick={onHome} aria-label="Naar start">
-        <Icon name="home" size={20} />
-      </button>
+      <div className="topbar-actions">
+        <button className="icon-button" onClick={onHome} aria-label="Naar start">
+          <Icon name="home" size={20} />
+        </button>
+        <button className="icon-button" onClick={onLogout} aria-label="Uitloggen">
+          <Icon name="logout" size={20} />
+        </button>
+      </div>
     </div>
+  )
+}
+
+function LoginScreen({ onLogin }: { onLogin: (session: Session) => void }) {
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    const key = username.trim().toLowerCase()
+    const account = ACCOUNTS[key]
+    if (!account || account.password !== password) {
+      setError('Onjuiste gebruikersnaam of wachtwoord')
+      return
+    }
+    onLogin({ username: key, name: account.name, firstName: account.firstName, role: account.role })
+  }
+
+  return (
+    <form className="login-screen" onSubmit={submit}>
+      <div className="brand-row">
+        <div className="brand-mark"><Icon name="roof" size={24} /></div>
+        <div>
+          <div className="brand-name">RooFlow</div>
+          <div className="brand-sub">Schadenberg Dakwerken</div>
+        </div>
+      </div>
+      <div className="login-heading">
+        <div className="eyebrow">Welkom terug</div>
+        <div className="hero-title">Inloggen</div>
+      </div>
+      <label className="login-field" htmlFor="login-user">
+        <span>Gebruikersnaam</span>
+        <input id="login-user" value={username} onChange={(event) => { setUsername(event.target.value); setError('') }} autoCapitalize="none" autoCorrect="off" autoComplete="username" />
+      </label>
+      <label className="login-field" htmlFor="login-pass">
+        <span>Wachtwoord</span>
+        <input id="login-pass" type="password" value={password} onChange={(event) => { setPassword(event.target.value); setError('') }} autoComplete="current-password" />
+      </label>
+      {error && <div className="login-error" role="alert">{error}</div>}
+      <button className="action-button primary" type="submit" disabled={!username.trim() || !password}>Inloggen</button>
+      <div className="login-note">Demo-login, geen echte beveiliging</div>
+    </form>
   )
 }
 
@@ -592,11 +670,13 @@ function IpadSidebar({
   onNavigate,
   activeInspection,
   defects,
+  user,
 }: {
   screen: Screen
   onNavigate: (screen: Screen) => void
   activeInspection?: Inspection
   defects: Defect[]
+  user: Session
 }) {
   const scoped = activeInspection ? defects.filter((defect) => defect.inspectionId === activeInspection.id) : defects
   const recent = scoped.slice(0, 3)
@@ -628,8 +708,8 @@ function IpadSidebar({
         <Icon name="plus" size={20} /> Gebrek toevoegen
       </button>
       <div className="sidebar-user">
-        <strong>Jan de Vries</strong>
-        <small>Dakdekker · Schadenberg Dakwerken</small>
+        <strong>{user.name}</strong>
+        <small>{user.role} · Schadenberg Dakwerken</small>
       </div>
       <div className="sidebar-methods">
         <button className={screen.startsWith('e-') ? 'active' : ''} onClick={() => onNavigate('e-record')}><Icon name="mic" size={19} /> Spraak</button>
@@ -641,7 +721,10 @@ function IpadSidebar({
 
 function App() {
   const [screen, setScreen] = useState<Screen>('home')
-  const [deviceMode, setDeviceMode] = useState<'phone' | 'ipad'>('ipad')
+  const [deviceChoice, setDeviceMode] = useState<'phone' | 'ipad'>('ipad')
+  const [session, setSession] = useState<Session | null>(loadSession)
+  const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia(MOBILE_QUERY).matches)
+  const deviceMode: 'phone' | 'ipad' = isMobile ? 'phone' : deviceChoice
   const [history, setHistory] = useState<Screen[]>([])
   const [toast, setToast] = useState('')
   const [selectedPlanningId, setSelectedPlanningId] = useState<string | null>(null)
@@ -665,6 +748,13 @@ function App() {
     setToast(message)
     window.setTimeout(() => setToast(''), 2800)
   }
+
+  useEffect(() => {
+    const mq = window.matchMedia(MOBILE_QUERY)
+    const onChange = () => setIsMobile(mq.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
 
   useEffect(() => {
     if (!saveStored(DEFECTS_KEY, defects)) showToast('Opslaan mislukt: opslag is vol')
@@ -702,6 +792,30 @@ function App() {
     setHistory([])
     setScreen('home')
     cancelRecording()
+  }
+
+  const login = (next: Session) => {
+    saveStored(SESSION_KEY, next)
+    setSession(next)
+    setHistory([])
+    setScreen('home')
+  }
+
+  const logout = () => {
+    cancelRecording()
+    try { localStorage.removeItem(SESSION_KEY) } catch { /* ignore */ }
+    setSession(null)
+    setHistory([])
+    setScreen('home')
+    setActiveInspectionId(null)
+    resetDraft()
+  }
+
+  const goTab = (target: Screen) => {
+    if (target === 'd-defect') resetDraft()
+    if (target !== 'd-defect') setActiveInspectionId(null)
+    setHistory(['home'])
+    setScreen(target)
   }
 
   const finish = (message: string) => {
@@ -951,10 +1065,11 @@ function App() {
             <button className={deviceMode === 'phone' ? 'active' : ''} onClick={() => setDeviceMode('phone')}>Telefoon</button>
             <button className={deviceMode === 'ipad' ? 'active' : ''} onClick={() => setDeviceMode('ipad')}>iPad</button>
           </div>
+          <button className="icon-button logout-button" onClick={logout} aria-label="Uitloggen"><Icon name="logout" size={20} /></button>
         </div>
         <div className="home-heading">
           <div className="eyebrow">Prototype oplossingen</div>
-          <div className="hero-title">Goedemorgen,<br />Jan</div>
+          <div className="hero-title">Goedemorgen,<br />{session?.firstName}</div>
           <div className="page-intro">Hoe wil je vandaag inspecteren?</div>
         </div>
         <div className="tile-grid">
@@ -1303,14 +1418,40 @@ function App() {
 
   const isPlanningScreen = screen.startsWith('planning')
 
+  if (!session) {
+    return (
+      <main className="app-shell mode-phone">
+        <div className="phone device-phone">
+          <LoginScreen onLogin={login} />
+        </div>
+      </main>
+    )
+  }
+
+  const tabs: { label: string; icon: IconName; target: Screen; active: boolean }[] = [
+    { label: 'Planning', icon: 'building', target: 'planning', active: screen.startsWith('planning') },
+    { label: 'Nieuw gebrek', icon: 'plus', target: 'd-defect', active: /^[def]-/.test(screen) && screen !== 'd-office' },
+    { label: 'Kantoor', icon: 'list', target: 'd-office', active: screen === 'd-office' },
+  ]
+
   return (
     <main className={`app-shell mode-${deviceMode}`}>
-      <div className={`phone device-${deviceMode}`}>
-        {screen !== 'home' && deviceMode === 'ipad' && !isPlanningScreen && <IpadSidebar screen={screen} activeInspection={activeInspection} defects={defects} onNavigate={(next) => next === 'home' ? goHome() : navigate(next)} />}
+      <div className={`phone device-${deviceMode} ${isMobile ? 'has-tabbar' : ''}`}>
+        {screen !== 'home' && deviceMode === 'ipad' && !isPlanningScreen && <IpadSidebar screen={screen} activeInspection={activeInspection} defects={defects} user={session} onNavigate={(next) => next === 'home' ? goHome() : navigate(next)} />}
         <div className={screen !== 'home' && deviceMode === 'ipad' && !isPlanningScreen ? 'ipad-workspace' : ''}>
-          {screen !== 'home' && <Header onBack={goBack} onHome={goHome} label={titleByScreen[screen] ?? ''} />}
+          {screen !== 'home' && <Header onBack={goBack} onHome={goHome} onLogout={logout} label={titleByScreen[screen] ?? ''} user={`${session.name} · ${session.role}`} />}
           <div className="screen-slide" key={screen}>{content}</div>
         </div>
+        {isMobile && (
+          <nav className="tabbar" aria-label="Hoofdmenu">
+            {tabs.map((tab) => (
+              <button key={tab.label} className={tab.active ? 'active' : ''} onClick={() => goTab(tab.target)} aria-current={tab.active ? 'page' : undefined}>
+                <Icon name={tab.icon} size={22} />
+                <span>{tab.label}</span>
+              </button>
+            ))}
+          </nav>
+        )}
         {toast && <div className="toast"><span><Icon name="check" size={17} /></span>{toast}</div>}
       </div>
       <div className="photo-credit">RooFlow · Vas&amp;Co × Schadenberg Dakwerken · Foto door Lallaoke via Unsplash</div>

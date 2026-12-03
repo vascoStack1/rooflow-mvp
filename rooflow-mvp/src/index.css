@@ -1801,3 +1801,51 @@ label.shutter { display: grid; place-items: center; cursor: pointer; }
 .speech-status p { margin: 6px 0 0; min-height: 24px; color: var(--ink); font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; }
 .speech-fallback { margin-top: 14px; }
 .speech-fallback-label { color: var(--muted); font-size: 15px; font-weight: 600; }
+
+/* Login */
+.login-screen { min-height: 100%; display: flex; flex-direction: column; gap: 16px; padding: 40px 28px 28px; overflow-y: auto; }
+.login-screen .brand-row { margin-bottom: 8px; }
+.login-heading { margin: 16px 0 8px; }
+.login-field { display: grid; gap: 8px; }
+.login-field span { color: var(--muted); font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.login-field input { min-height: 52px; padding: 0 16px; color: var(--ink); font-size: 17px; background: #fff; border: 1px solid #cdd7d0; border-radius: 14px; }
+.login-field input:focus { outline: 2px solid var(--green-800); outline-offset: 1px; }
+.login-error { padding: 10px 14px; color: #8a2d1c; font-size: 15px; font-weight: 600; background: #fbe4df; border-radius: 12px; }
+.login-note { margin-top: auto; padding-top: 12px; color: var(--muted); font-size: 12px; text-align: center; }
+.topbar-actions { display: flex; gap: 6px; }
+.topbar { grid-template-columns: 44px 1fr auto; }
+.logout-button { margin-left: 8px; flex: none; }
+.tabbar { display: none; }
+
+/* Mobile: single column, bottom tab bar */
+@media (max-width: 767px) {
+  html, body { overflow-x: hidden; }
+  .app-shell { padding: 0; display: block; }
+  .phone, .phone.device-phone { width: 100%; max-width: 100vw; height: 100dvh; min-height: 0; border: 0; border-radius: 0; box-shadow: none; }
+  .photo-credit { display: none; }
+  .screen-slide { overflow-x: hidden; }
+  .phone.has-tabbar .screen-slide { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .tabbar {
+    position: absolute; z-index: 30; left: 0; right: 0; bottom: 0;
+    display: grid; grid-template-columns: repeat(3, 1fr);
+    padding-bottom: env(safe-area-inset-bottom);
+    background: rgba(251, 252, 250, 0.96); border-top: 1px solid rgba(20, 53, 44, 0.1); backdrop-filter: blur(14px);
+  }
+  .tabbar button { min-height: 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 6px 4px; color: var(--muted); font-size: 12px; font-weight: 700; background: none; border: 0; }
+  .tabbar button.active { color: var(--green-900); }
+  .toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
+  .brand-row { flex-wrap: nowrap; }
+  .device-toggle { display: none; }
+  .logout-button { margin-left: auto; }
+
+  .action-button, .chip, .unit-picker button, .stepper button, .status-button, .safety-options button,
+  .planning-card, .method-card, .add-defect-card, .login-field input, .mic-button { min-height: 48px; }
+  .icon-button { width: 48px; height: 48px; }
+  .topbar { grid-template-columns: 48px 1fr auto; padding: 9px 12px; }
+  .chip, .unit-picker button, .status-button { padding-top: 0; padding-bottom: 0; }
+  .measure-input input, .transcript-edit, .login-field input { max-width: 100%; font-size: 16px; }
+  .d-detail-grid, .detail-grid, .method-grid, .office-stats { grid-template-columns: 1fr; }
+  .office-stats { grid-template-columns: repeat(3, 1fr); }
+  .detail-grid, .planning-ipad, .voice-ipad, .photo-ipad { display: grid; grid-template-columns: 1fr; }
+  img, textarea, input { max-width: 100%; }
+}
