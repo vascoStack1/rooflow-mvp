@@ -1298,6 +1298,7 @@ function AgendaView({
   onOpenProject,
   onEditAppointment,
   onNewAppointment,
+  compact,
 }: {
   appointments: Appointment[]
   projects: Project[]
@@ -1308,14 +1309,27 @@ function AgendaView({
   onOpenProject: (id: string) => void
   onEditAppointment: (appointment: Appointment) => void
   onNewAppointment: (date: string) => void
+  /** Phone view: one day at a time */
+  compact: boolean
 }) {
   const todayIso = toISODate(new Date())
+  const weekdayToday = (new Date().getDay() + 6) % 7
+  const todayIndex = weekdayToday < 5 ? weekdayToday : 0
+  const [dayIndex, setDayIndex] = useState(todayIndex)
+  const touchStart = useRef<{ x: number; y: number } | null>(null)
+  const step = (delta: number) => {
+    const next = dayIndex + delta
+    if (next < 0) { onWeek(weekOffset - 1); setDayIndex(4) }
+    else if (next > 4) { onWeek(weekOffset + 1); setDayIndex(0) }
+    else setDayIndex(next)
+  }
+  const goToday = () => { onWeek(0); setDayIndex(todayIndex) }
   const monday = addDays(startOfWeek(new Date()), weekOffset * 7)
   const days = DAY_NAMES.map((_, index) => addDays(monday, index))
   const projectOf = (id: string) => projects.find((project) => project.id === id)
 
   return (
-    <div className="screen-content agenda">
+    <div className={`screen-content agenda ${compact ? 'compact' : ''}`}>
       <div className="agenda-source"><Icon name="clock" size={15} /> Lokale agenda (PCA-koppeling in onderzoek)</div>
       <div className="agenda-head">
         <SectionTitle eyebrow={`Week ${isoWeekNumber(monday)}`} title="Agenda" intro={`${shortDate(days[0])} – ${shortDate(days[4])}`} />
@@ -1323,9 +1337,53 @@ function AgendaView({
       </div>
       <div className="week-nav">
         <button onClick={() => onWeek(weekOffset - 1)} aria-label="Vorige week">‹</button>
-        <button className="today" onClick={() => onWeek(0)} disabled={weekOffset === 0}>Vandaag</button>
+        <button className="today" onClick={compact ? goToday : () => onWeek(0)} disabled={weekOffset === 0 && (!compact || dayIndex === todayIndex)}>Vandaag</button>
         <button onClick={() => onWeek(weekOffset + 1)} aria-label="Volgende week">›</button>
       </div>
+      {compact ? (
+        <>
+          <div className="day-strip" role="tablist" aria-label="Dag kiezen">
+            {days.map((day, index) => {
+              const iso = toISODate(day)
+              const count = appointments.filter((appointment) => appointment.date === iso).length
+              return (
+                <button key={iso} type="button" role="tab" aria-selected={dayIndex === index} className={`${dayIndex === index ? 'active' : ''} ${iso === todayIso ? 'is-today' : ''}`} onClick={() => setDayIndex(index)}>
+                  <span>{DAY_NAMES[index]}</span>
+                  <strong>{day.getDate()}</strong>
+                  <i className={count ? 'has-items' : ''} aria-label={count ? `${count} afspraken` : undefined} />
+                </button>
+              )
+            })}
+          </div>
+          <div
+            className="day-panel"
+            onTouchStart={(event) => { touchStart.current = { x: event.touches[0].clientX, y: event.touches[0].clientY } }}
+            onTouchEnd={(event) => {
+              const start = touchStart.current
+              touchStart.current = null
+              if (!start) return
+              const dx = event.changedTouches[0].clientX - start.x
+              const dy = event.changedTouches[0].clientY - start.y
+              if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1)
+            }}
+          >
+            <div className="day-panel-title">{['Maandag', 'Dinsdag', 'Woensdag', 'Donderdag', 'Vrijdag'][dayIndex]} {shortDate(days[dayIndex])}</div>
+            {appointments.filter((appointment) => appointment.date === toISODate(days[dayIndex])).length === 0 && <div className="day-empty">Geen afspraken</div>}
+            {appointments.filter((appointment) => appointment.date === toISODate(days[dayIndex])).map((appointment) => {
+              const project = projectOf(appointment.projectId)
+              return (
+                <button key={appointment.id} className="appt-card" onClick={() => onEditAppointment(appointment)}>
+                  <span className="appt-time">{appointment.time}</span>
+                  <strong>{project?.name ?? 'Project verwijderd'}</strong>
+                  {project?.address && <small>{[project.address, project.city].filter(Boolean).join(', ')}</small>}
+                  {project && completed.includes(project.id) && <em>Afgerond</em>}
+                </button>
+              )
+            })}
+            <button className="day-add" onClick={() => onNewAppointment(toISODate(days[dayIndex]))}>+ Afspraak</button>
+          </div>
+        </>
+      ) : (
       <div className="week-grid">
         {days.map((day, index) => {
           const iso = toISODate(day)
@@ -1350,6 +1408,7 @@ function AgendaView({
           )
         })}
       </div>
+      )}
       <div className="agenda-projects-head">
         <div className="page-title">Projecten</div>
         <small>{projects.length} totaal</small>
@@ -2463,6 +2522,7 @@ function App() {
   } else if (screen === 'planning') {
     content = (
       <AgendaView
+        compact={deviceMode === 'phone'}
         appointments={appointments}
         projects={projects}
         completed={completedInspections}

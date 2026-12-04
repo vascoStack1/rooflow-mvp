@@ -2069,3 +2069,51 @@ a:hover { color: var(--accent); }
   .settings-button + .logout-button { margin-left: 8px; }
   .list-row-main { flex-wrap: wrap; }
 }
+
+/* ===== Phone view: also the 390px frame on a wide screen ===== */
+.device-phone .screen-slide { overflow-x: hidden; }
+.device-phone .project-detail, .device-phone .lists-manager, .device-phone .list-editor, .device-phone .list-row,
+.device-phone .location-card, .device-phone .project-list, .device-phone .project-form { grid-template-columns: minmax(0, 1fr); }
+.device-phone .project-form > *, .device-phone .detail-card, .device-phone .choice-section, .device-phone .list-row, .device-phone .location-block { min-width: 0; }
+.device-phone .d-detail-grid, .device-phone .detail-grid, .device-phone .method-grid { grid-template-columns: minmax(0, 1fr); }
+.device-phone .detail-card, .device-phone .choice-section { overflow-wrap: anywhere; }
+
+/* Chips wrap inside the width, long names may break */
+.device-phone .chips { min-width: 0; }
+.device-phone .chip { max-width: 100%; height: auto; min-height: 44px; padding-top: 8px; padding-bottom: 8px; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+
+/* Lijsten beheren: one horizontally scrollable tab row inside the margins */
+.device-phone .lists-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.device-phone .lists-tabs::-webkit-scrollbar { display: none; }
+.device-phone .lists-tabs button { flex: none; white-space: nowrap; }
+.device-phone .list-row-main { flex-wrap: wrap; }
+.device-phone .list-row-main input, .device-phone .list-row-main textarea { flex: 1 1 100%; }
+.device-phone .list-delete { flex: 1 1 auto; }
+.device-phone .tag-add { flex-wrap: wrap; }
+.device-phone .tag-add input { flex: 1 1 100%; }
+.device-phone .tag-add button { flex: 1 1 100%; }
+.device-phone .lists-footer .action-button { width: 100%; }
+
+/* Agenda: one day at a time */
+.device-phone .agenda-head { flex-direction: column; gap: 0; }
+.device-phone .action-button.agenda-new { width: 100%; margin-bottom: 14px; }
+.device-phone .agenda-source { display: block; max-width: 100%; margin-bottom: 10px; padding: 6px 10px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.device-phone .agenda-source svg { vertical-align: -3px; margin-right: 4px; }
+.day-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin-bottom: 12px; }
+.day-strip button { display: grid; justify-items: center; gap: 2px; min-height: 64px; padding: 8px 0; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+.day-strip button span { color: var(--muted-text); font-size: 13px; font-weight: 600; }
+.day-strip button strong { font-size: 20px; line-height: 1.1; }
+.day-strip button i { width: 6px; height: 6px; border-radius: 50%; background: transparent; }
+.day-strip button i.has-items { background: var(--accent); }
+.day-strip button.is-today:not(.active) { border-color: var(--accent); }
+.day-strip button.active { color: var(--surface); background: var(--primary); border-color: var(--primary); }
+.day-strip button.active span { color: rgba(255, 255, 255, .85); }
+.day-strip button.active i.has-items { background: var(--surface); }
+.day-panel { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); touch-action: pan-y; }
+.day-panel-title { color: var(--primary); font-size: 18px; font-weight: 700; }
+.day-panel .appt-card { width: 100%; padding: 14px 16px; }
+.day-panel .appt-card strong, .day-panel .appt-card small { overflow-wrap: anywhere; white-space: normal; }
+.day-panel .day-add { width: 100%; min-height: 52px; }
+.section-row { flex-wrap: wrap; }
+.section-row input { flex: 1 1 140px; min-width: 0; }
+.section-row small { white-space: normal; }
