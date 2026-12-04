@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "format": "oxfmt"
+    "format": "oxfmt",
+    "test:recognize": "node scripts/test-recognize.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",

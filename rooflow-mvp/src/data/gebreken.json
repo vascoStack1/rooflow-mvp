@@ -7,12 +7,88 @@
   "Controleren",
   "Anders"
  ],
+ "materialen": [
+  {
+   "name": "SBS bitumen",
+   "aliassen": [
+    "s b s"
+   ]
+  },
+  {
+   "name": "APP bitumen",
+   "aliassen": [
+    "a p p"
+   ]
+  },
+  {
+   "name": "EPDM",
+   "aliassen": [
+    "e p d m"
+   ]
+  },
+  {
+   "name": "PVC",
+   "aliassen": [
+    "p v c"
+   ]
+  },
+  {
+   "name": "TPO",
+   "aliassen": [
+    "t p o"
+   ]
+  },
+  {
+   "name": "Anders",
+   "aliassen": []
+  }
+ ],
+ "merken": [
+  {
+   "name": "Icopal",
+   "aliassen": [
+    "ie ko pal",
+    "iko pal",
+    "ikopal"
+   ]
+  },
+  {
+   "name": "Derbigum",
+   "aliassen": [
+    "derbi gum",
+    "derby gum"
+   ]
+  },
+  {
+   "name": "Firestone",
+   "aliassen": [
+    "fire stone",
+    "fairstone"
+   ]
+  },
+  {
+   "name": "IKO",
+   "aliassen": [
+    "ie ka o",
+    "iko"
+   ]
+  },
+  {
+   "name": "Soprema",
+   "aliassen": [
+    "sopre ma",
+    "soprima"
+   ]
+  },
+  {
+   "name": "Anders",
+   "aliassen": []
+  }
+ ],
  "categories": [
   {
    "id": "ballast",
    "name": "Ballast",
-   "materials": [],
-   "brands": [],
    "onderdelen": [
     {
      "name": "Grind",
@@ -35,27 +111,12 @@
       "De aanwezige tegels zijn glad door vervuiling"
      ]
     }
-   ]
+   ],
+   "materiaalEnMerk": false
   },
   {
    "id": "dakvlak-plat",
    "name": "Dakvlak plat",
-   "materials": [
-    "SBS bitumen",
-    "APP bitumen",
-    "EPDM",
-    "PVC",
-    "TPO",
-    "Anders"
-   ],
-   "brands": [
-    "Icopal",
-    "Derbigum",
-    "Firestone",
-    "IKO",
-    "Soprema",
-    "Anders"
-   ],
    "onderdelen": [
     {
      "name": "Plooivorming",
@@ -166,27 +227,12 @@
      "eigenschappen": [],
      "gebreken": []
     }
-   ]
+   ],
+   "materiaalEnMerk": true
   },
   {
    "id": "dakranden-opgaand-werk",
    "name": "Dakranden / opgaand werk",
-   "materials": [
-    "SBS bitumen",
-    "APP bitumen",
-    "EPDM",
-    "PVC",
-    "TPO",
-    "Anders"
-   ],
-   "brands": [
-    "Icopal",
-    "Derbigum",
-    "Firestone",
-    "IKO",
-    "Soprema",
-    "Anders"
-   ],
    "onderdelen": [
     {
      "name": "Plooivorming",
@@ -267,13 +313,12 @@
      "eigenschappen": [],
      "gebreken": []
     }
-   ]
+   ],
+   "materiaalEnMerk": true
   },
   {
    "id": "doorvoeren",
    "name": "Doorvoeren",
-   "materials": [],
-   "brands": [],
    "onderdelen": [
     {
      "name": "Hemelwaterafvoeren",
@@ -386,13 +431,12 @@
       "De aansluiting van de metalen schoorsteen vertoont lekkage"
      ]
     }
-   ]
+   ],
+   "materiaalEnMerk": false
   },
   {
    "id": "loodslabben-loodvervanger",
    "name": "Loodslabben / loodvervanger",
-   "materials": [],
-   "brands": [],
    "onderdelen": [
     {
      "name": "Scheurvorming",
@@ -426,7 +470,8 @@
       "Het spouwlood is afgesneden of niet meer aanwezig"
      ]
     }
-   ]
+   ],
+   "materiaalEnMerk": false
   }
  ],
  "oplossingen": [

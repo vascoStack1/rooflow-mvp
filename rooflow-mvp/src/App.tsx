@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type Rea
 import type { User } from '@supabase/supabase-js'
 import { supabase, supabaseConfigured } from './lib/supabase'
 import gebrekenData from './data/gebreken.json'
+import { compactText, recognizeItem, type ListItem } from './lib/recognize'
 import { addDays, deleteAppointment, getAppointments, isoWeekNumber, parseISODate, saveAppointment, startOfWeek, toISODate, type Appointment } from './agendaService'
 
 type Screen =
@@ -11,6 +12,7 @@ type Screen =
   | 'project-new'
   | 'project-check'
   | 'planning-method'
+  | 'lists'
   | 'd-inspection'
   | 'd-defect'
   | 'd-office'
@@ -45,6 +47,7 @@ type IconName =
   | 'route'
   | 'roof'
   | 'logout'
+  | 'settings'
 
 type RoofSection = { id: string; name: string }
 
@@ -166,11 +169,77 @@ const EMPTY_LOCATION: LocationFields = { projectName: '', client: '', address: '
 
 type Afmeting = 'lxb' | 'oppervlakte' | 'lengte' | 'geen'
 
-// Tree from src/data/gebreken.json (copied from "Standaard gebreken Dakheboud.xlsx"): categorie -> onderdeel -> gebreken.
+// Lists: defaults from src/data/gebreken.json (copied from "Standaard gebreken Dakheboud.xlsx"), changes are stored
+// in localStorage ("Lijsten beheren") and replace the defaults until "Terug naar standaard".
 type ComponentData = { name: string; label: string; afmeting: Afmeting; eigenschappen: string[]; gebreken: string[] }
 type CategoryData = { id: string; name: string; materials: string[]; brands: string[]; onderdelen: ComponentData[] }
-const CATEGORIES = gebrekenData.categories as unknown as CategoryData[]
-const ACTIONS = gebrekenData.acties as string[]
+type ListCategory = { name: string; materialAndBrand: boolean; onderdelen: ComponentData[] }
+type ListsData = { actions: string[]; materials: ListItem[]; brands: ListItem[]; categories: ListCategory[] }
+const LISTS_KEY = 'rooflow.lists.v1'
+
+function defaultLists(): ListsData {
+  const data = gebrekenData as unknown as {
+    acties: string[]
+    materialen: { name: string; aliassen: string[] }[]
+    merken: { name: string; aliassen: string[] }[]
+    categories: { name: string; materiaalEnMerk: boolean; onderdelen: ComponentData[] }[]
+  }
+  const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value))
+  return {
+    actions: [...data.acties],
+    materials: data.materialen.map((item) => ({ name: item.name, aliases: [...item.aliassen] })),
+    brands: data.merken.map((item) => ({ name: item.name, aliases: [...item.aliassen] })),
+    categories: data.categories.map((category) => ({ name: category.name, materialAndBrand: category.materiaalEnMerk, onderdelen: copy(category.onderdelen) })),
+  }
+}
+
+function loadLists(): ListsData {
+  const lists = defaultLists()
+  try {
+    const raw = localStorage.getItem(LISTS_KEY)
+    const stored = raw ? JSON.parse(raw) : null
+    if (stored && Array.isArray(stored.categories) && Array.isArray(stored.materials) && Array.isArray(stored.brands) && Array.isArray(stored.actions)) {
+      Object.assign(lists, stored)
+    }
+  } catch { /* use the defaults */ }
+  // Defects that were added to a list from the speech check screen used to be stored separately: move them into the lists
+  const custom = loadObject<Record<string, string[]>>(CUSTOM_DEFECTS_KEY, {})
+  let moved = false
+  for (const [key, texts] of Object.entries(custom)) {
+    const [categoryName, componentName] = key.split('|')
+    const component = lists.categories.find((item) => item.name === categoryName)?.onderdelen.find((item) => item.label === componentName)
+    if (!component || !Array.isArray(texts)) continue
+    for (const text of texts) if (!component.gebreken.includes(text)) { component.gebreken.push(text); moved = true }
+  }
+  if (Object.keys(custom).length) {
+    if (moved) saveStored(LISTS_KEY, lists)
+    try { localStorage.removeItem(CUSTOM_DEFECTS_KEY) } catch { /* ignore */ }
+  }
+  return lists
+}
+
+let LISTS: ListsData = defaultLists()
+let CATEGORIES: CategoryData[] = []
+let ACTIONS: string[] = []
+let MATERIAL_ITEMS: ListItem[] = []
+let BRAND_ITEMS: ListItem[] = []
+
+// Makes the lists the active ones for every form and for the speech parser
+function applyLists(lists: ListsData) {
+  LISTS = lists
+  MATERIAL_ITEMS = lists.materials
+  BRAND_ITEMS = lists.brands
+  ACTIONS = lists.actions
+  CATEGORIES = lists.categories.map((category) => ({
+    id: category.name,
+    name: category.name,
+    materials: category.materialAndBrand ? lists.materials.map((item) => item.name) : [],
+    brands: category.materialAndBrand ? lists.brands.map((item) => item.name) : [],
+    onderdelen: category.onderdelen,
+  }))
+  rebuildSpeechIndex()
+}
+
 const DEFAULT_CATEGORY = 'Dakvlak plat'
 const categoryOf = (name: string) => CATEGORIES.find((category) => category.name === name) ?? CATEGORIES[0]
 const componentOf = (category: string, name: string) => categoryOf(category).onderdelen.find((item) => item.label === name || item.name === name)
@@ -227,13 +296,7 @@ const AI_SUGGESTION: Draft = { ...EMPTY_DRAFT, category: 'Dakvlak plat', compone
 const CUSTOM_DEFECTS_KEY = 'rooflow.customdefects.v1'
 const LOCATION_KEY = 'rooflow.location.v1'
 
-type CustomDefects = Record<string, string[]>
-const customKey = (category: string, component: string) => `${category}|${component}`
-const defectOptions = (category: string, component: string, custom: CustomDefects) => {
-  const standard = componentOf(category, component)?.gebreken ?? []
-  const own = (custom[customKey(category, component)] ?? []).filter((text) => !standard.some((item) => item.toLowerCase() === text.toLowerCase()))
-  return [...standard, ...own]
-}
+const defectOptions = (category: string, component: string) => componentOf(category, component)?.gebreken ?? []
 
 function loadObject<T extends object>(key: string, fallback: T): T {
   try {
@@ -361,7 +424,8 @@ const NUM_WORDS: Record<string, string> = {
 }
 const NUM_WORD_PATTERN = Object.keys(NUM_WORDS).sort((a, b) => b.length - a.length).join('|')
 
-type ParsedSpeech = Draft & { unknownType: string }
+type Recognition = { kind: 'Merk' | 'Materiaal'; name: string; from: string }
+type ParsedSpeech = Draft & { unknownType: string; recognized: Recognition[] }
 
 const CATEGORY_KEYWORDS: [RegExp, string][] = [
   [/^ballast/, 'Ballast'],
@@ -407,26 +471,22 @@ const contentStems = (text: string) =>
   [...new Set(wordsOf(text).filter((word) => !STOPWORDS.has(word) && /\p{L}/u.test(word) && (word.length >= 3 || ALIASES[word])).map(stemWord))]
 
 // Stems that occur in many standard defect texts say little ("dakbedekking"), so they count less.
-const STEM_DF = new Map<string, number>()
+let STEM_DF = new Map<string, number>()
 type SpeechEntry = { category: string; component: ComponentData; nameStems: string[]; defects: { text: string; stems: string[] }[] }
-const SPEECH_INDEX: SpeechEntry[] = CATEGORIES.flatMap((category) =>
-  category.onderdelen.map((component) => {
-    const defects = component.gebreken.map((text) => ({ text, stems: contentStems(text) }))
-    for (const entry of defects) for (const stem of entry.stems) STEM_DF.set(stem, (STEM_DF.get(stem) ?? 0) + 1)
-    return { category: category.name, component, nameStems: contentStems(component.label), defects }
-  }),
-)
+let SPEECH_INDEX: SpeechEntry[] = []
+let ALL_TAGS: string[] = []
+function rebuildSpeechIndex() {
+  STEM_DF = new Map()
+  SPEECH_INDEX = CATEGORIES.flatMap((category) =>
+    category.onderdelen.map((component) => {
+      const defects = component.gebreken.map((text) => ({ text, stems: contentStems(text) }))
+      for (const entry of defects) for (const stem of entry.stems) STEM_DF.set(stem, (STEM_DF.get(stem) ?? 0) + 1)
+      return { category: category.name, component, nameStems: contentStems(component.label), defects }
+    }),
+  )
+  ALL_TAGS = [...new Set(CATEGORIES.flatMap((category) => category.onderdelen.flatMap((component) => component.eigenschappen)))]
+}
 const stemWeight = (stem: string) => ((STEM_DF.get(stem) ?? 0) > 6 ? 0.4 : 1)
-
-const ALL_TAGS = [...new Set(CATEGORIES.flatMap((category) => category.onderdelen.flatMap((component) => component.eigenschappen)))]
-const ALL_MATERIALS: [RegExp, string][] = [
-  [/(?<!\p{L})sbs(?:[\s-]*bitumen)?(?!\p{L})/u, 'SBS bitumen'],
-  [/(?<!\p{L})app(?:[\s-]*bitumen)?(?!\p{L})/u, 'APP bitumen'],
-  [/(?<!\p{L})epdm(?!\p{L})/u, 'EPDM'],
-  [/(?<!\p{L})pvc(?!\p{L})/u, 'PVC'],
-  [/(?<!\p{L})tpo(?!\p{L})/u, 'TPO'],
-]
-const ALL_BRANDS = [...new Set(CATEGORIES.flatMap((category) => category.brands))].filter((brand) => brand !== 'Anders')
 const DEFECT_WORD = /^(scheur|vocht|lek|corros|roest|loszit|gat\b|gaten|beschadig|schimmel|rot\b|defect|barst|breuk|verstop)/u
 
 type Measure = { kind: 'lxb' | 'oppervlakte' | 'lengte'; a: string; b?: string; unit: 'cm' | 'm' | 'm²' | 'm¹' }
@@ -451,8 +511,8 @@ function fitMeasure(kind: Afmeting, m: Measure): { size: string; width: string; 
 
 const measureText = (m: Measure) => (m.kind === 'lxb' ? `${dec(m.a)} × ${dec(m.b ?? '')} ${m.unit}` : `${dec(m.a)} ${m.unit}`)
 
-function parseSpeech(text: string, sections: string[] | null = null, custom: CustomDefects = {}): ParsedSpeech {
-  const out: ParsedSpeech = { ...EMPTY_DRAFT, count: '', unknownType: '' }
+function parseSpeech(text: string, sections: string[] | null = null): ParsedSpeech {
+  const out: ParsedSpeech = { ...EMPTY_DRAFT, count: '', unknownType: '', recognized: [] }
   let rest = text.toLowerCase()
   rest = rest.replace(new RegExp(`(?<!\\p{L})(${NUM_WORD_PATTERN})\\s+komma\\s+(${NUM_WORD_PATTERN})(?!\\p{L})`, 'gu'), (_m, a: string, b: string) => `${NUM_WORDS[a]},${NUM_WORDS[b]}`)
   rest = rest.replace(new RegExp(`(?<!\\p{L})(${NUM_WORD_PATTERN})(?=\\s*(?:meter|vierkante|stuks?|keer|bij|by|x|centimeters?|cm)(?!\\p{L}))`, 'gu'), (w) => NUM_WORDS[w])
@@ -504,24 +564,24 @@ function parseSpeech(text: string, sections: string[] | null = null, custom: Cus
     const compact = tag.toLowerCase().replace('wandig', '[\\s-]?wandig')
     if (take(new RegExp(`(?<!\\p{L})${compact}(?!\\p{L})`, 'u'), () => tags.push(tag))) continue
   }
-  let material = ''
-  for (const [pattern, label] of ALL_MATERIALS) {
-    if (!material && take(pattern, () => { material = label })) break
-  }
-  let brand = ''
-  for (const item of ALL_BRANDS) {
-    if (!brand && take(new RegExp(`(?<!\\p{L})${item.toLowerCase()}(?!\\p{L})`, 'u'), () => { brand = item })) break
-  }
-
   // Component and defect: stems of the remaining words against the names and standard defect texts of the data file
   const tokens = wordsOf(rest).map((word) => ({ word, stem: stemWord(word) }))
   const consumed = new Set<number>()
+  // Material and brand: names and aliases ("ie ko pal"), then fuzzy matching ("ikopaal")
+  const spoken = tokens.map((token) => token.word)
+  const materialHit = recognizeItem(spoken, MATERIAL_ITEMS)
+  const brandHit = recognizeItem(spoken, BRAND_ITEMS, new Set(materialHit?.indices))
+  for (const index of [...(materialHit?.indices ?? []), ...(brandHit?.indices ?? [])]) consumed.add(index)
+  const material = materialHit?.item.name ?? ''
+  const brand = brandHit?.item.name ?? ''
+  if (materialHit) out.recognized.push({ kind: 'Materiaal', name: materialHit.item.name, from: materialHit.from })
+  if (brandHit) out.recognized.push({ kind: 'Merk', name: brandHit.item.name, from: brandHit.from })
   // A spoken category ("ballast", "doorvoer") picks the category but does not take part in matching names and defects.
-  const matchable = tokens.filter((token) => !CATEGORY_KEYWORDS.some(([pattern]) => pattern.test(token.word)))
+  const matchable = tokens.filter((token, index) => !consumed.has(index) && !CATEGORY_KEYWORDS.some(([pattern]) => pattern.test(token.word)))
   let best: { entry: SpeechEntry; defect: number; defects: { text: string; stems: string[] }[]; score: number } | null = null
   for (const entry of SPEECH_INDEX) {
     const nameHit = new Set(matchable.filter((token) => entry.nameStems.some((stem) => tokenMatches(token, stem))).map((token) => token.stem)).size
-    const defects = [...entry.defects, ...(custom[customKey(entry.category, entry.component.label)] ?? []).map((text) => ({ text, stems: contentStems(text) }))]
+    const defects = entry.defects
     const scored = defects.map((defect) => {
       let overlap = 0
       let total = 0
@@ -595,6 +655,8 @@ function parseSpeech(text: string, sections: string[] | null = null, custom: Cus
   out.note = note ? note.charAt(0).toUpperCase() + note.slice(1) : ''
   return out
 }
+
+applyLists(loadLists())
 
 function parseProjectSpeech(text: string): ProjectDraft {
   const out: ProjectDraft = { ...EMPTY_PROJECT_DRAFT }
@@ -773,6 +835,12 @@ function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
         <path d="M8 19h3a3 3 0 0 0 3-3V8a3 3 0 0 1 3-3" />
       </>
     ),
+    settings: (
+      <>
+        <circle cx="12" cy="12" r="3" />
+        <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+      </>
+    ),
     logout: <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />,
     roof: (
       <>
@@ -789,12 +857,14 @@ function Header({
   onBack,
   onHome,
   onLogout,
+  onSettings,
   label,
   user,
 }: {
   onBack: () => void
   onHome: () => void
   onLogout: () => void
+  onSettings: () => void
   label: string
   user: string
 }) {
@@ -810,6 +880,9 @@ function Header({
       <div className="topbar-actions">
         <button className="icon-button" onClick={onHome} aria-label="Naar start">
           <Icon name="home" size={20} />
+        </button>
+        <button className="icon-button" onClick={onSettings} aria-label="Lijsten beheren">
+          <Icon name="settings" size={20} />
         </button>
         <button className="icon-button" onClick={onLogout} aria-label="Uitloggen">
           <Icon name="logout" size={20} />
@@ -937,7 +1010,6 @@ function ChipGroup({
 type FieldCtx = {
   /** Roof sections of the active project, or null for loose defects (free text) */
   sections: string[] | null
-  customDefects: CustomDefects
   unknownType: string
   onAddUnknown: () => void
   onDismissUnknown: () => void
@@ -1013,7 +1085,7 @@ function ComponentPick({ draft, onChange }: Omit<PickProps, 'ctx'>) {
 
 function DefectPick({ draft, onChange, ctx }: PickProps) {
   const [other, setOther] = useState(false)
-  const options = defectOptions(draft.category, draft.component, ctx.customDefects)
+  const options = defectOptions(draft.category, draft.component)
   const isOwnText = Boolean(draft.defect) && !options.includes(draft.defect)
   const showInput = isOwnText || (other && !options.includes(draft.defect))
   return (
@@ -1468,6 +1540,265 @@ function ProjectDetail({
   )
 }
 
+type ListsTab = 'gebreken' | 'materialen' | 'merken' | 'eigenschappen' | 'acties'
+
+const ListsTabs: [ListsTab, string][] = [['gebreken', 'Gebreken'], ['materialen', 'Materialen'], ['merken', 'Merken'], ['eigenschappen', 'Eigenschappen'], ['acties', 'Acties']]
+
+const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+
+function confirmDelete(label: string, used: number) {
+  const warning = used > 0 ? `\n\nLet op: dit wordt gebruikt in ${used} ${used === 1 ? 'gebrek' : 'gebreken'}. Bestaande gebreken behouden hun waarde.` : ''
+  return window.confirm(`“${label}” verwijderen?${warning}`)
+}
+
+/** One editable name: renames when the field loses focus, with a delete button and a usage count. */
+function NameRow({ value, usage, others, onRename, onDelete, multiline = false, children }: {
+  value: string
+  usage: number
+  others: string[]
+  onRename: (next: string) => void
+  onDelete: () => void
+  multiline?: boolean
+  children?: ReactNode
+}) {
+  const [text, setText] = useState(value)
+  const [error, setError] = useState('')
+  useEffect(() => setText(value), [value])
+  const commit = () => {
+    const next = text.trim()
+    if (!next) { setText(value); setError(''); return }
+    if (next === value) { setError(''); return }
+    if (others.some((other) => sameText(other, next))) { setError('Deze naam bestaat al'); return }
+    setError('')
+    onRename(next)
+  }
+  return (
+    <div className="list-row">
+      <div className="list-row-main">
+        {multiline ? (
+          <textarea rows={2} value={text} aria-label="Naam" onChange={(event) => setText(event.target.value)} onBlur={commit} />
+        ) : (
+          <input value={text} aria-label="Naam" onChange={(event) => setText(event.target.value)} onBlur={commit} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} />
+        )}
+        {usage > 0 && <small className="list-usage">{usage}× in gebreken</small>}
+        <button type="button" className="list-delete" onClick={onDelete}>Verwijderen</button>
+      </div>
+      {error && <div className="list-error" role="alert">{error}</div>}
+      {children}
+    </div>
+  )
+}
+
+function AddRow({ placeholder, others, onAdd, label = 'Toevoegen' }: { placeholder: string; others: string[]; onAdd: (text: string) => void; label?: string }) {
+  const [text, setText] = useState('')
+  const [error, setError] = useState('')
+  const add = () => {
+    const next = text.trim()
+    if (!next) return
+    if (others.some((other) => sameText(other, next))) { setError('Deze naam bestaat al'); return }
+    setError('')
+    onAdd(next)
+    setText('')
+  }
+  return (
+    <div className="list-add">
+      <div className="tag-add">
+        <input value={text} aria-label={placeholder} placeholder={placeholder} onChange={(event) => { setText(event.target.value); setError('') }} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); add() } }} />
+        <button type="button" onClick={add} disabled={!text.trim()}>{label}</button>
+      </div>
+      {error && <div className="list-error" role="alert">{error}</div>}
+    </div>
+  )
+}
+
+function StringListEditor({ items, usageOf, onChange, placeholder, multiline = false }: { items: string[]; usageOf: (item: string) => number; onChange: (items: string[]) => void; placeholder: string; multiline?: boolean }) {
+  return (
+    <div className="list-editor">
+      {items.length === 0 && <div className="field-note">Nog niets in deze lijst.</div>}
+      {items.map((item, index) => (
+        <NameRow
+          key={`${index}-${item}`}
+          value={item}
+          usage={usageOf(item)}
+          others={items.filter((_, other) => other !== index)}
+          multiline={multiline}
+          onRename={(next) => onChange(items.map((value, other) => (other === index ? next : value)))}
+          onDelete={() => { if (confirmDelete(item, usageOf(item))) onChange(items.filter((_, other) => other !== index)) }}
+        />
+      ))}
+      <AddRow placeholder={placeholder} others={items} onAdd={(text) => onChange([...items, text])} />
+    </div>
+  )
+}
+
+/** Materials and brands: a name plus aliases (spoken variants) */
+function AliasListEditor({ items, usageOf, onChange, placeholder }: { items: ListItem[]; usageOf: (name: string) => number; onChange: (items: ListItem[]) => void; placeholder: string }) {
+  const update = (index: number, patch: Partial<ListItem>) => onChange(items.map((item, other) => (other === index ? { ...item, ...patch } : item)))
+  return (
+    <div className="list-editor">
+      {items.map((item, index) => (
+        <NameRow
+          key={`${index}-${item.name}`}
+          value={item.name}
+          usage={usageOf(item.name)}
+          others={items.filter((_, other) => other !== index).map((other) => other.name)}
+          onRename={(name) => update(index, { name })}
+          onDelete={() => { if (confirmDelete(item.name, usageOf(item.name))) onChange(items.filter((_, other) => other !== index)) }}
+        >
+          <div className="alias-line">
+            <span>Aliassen</span>
+            {item.aliases.length === 0 && <small>geen</small>}
+            {item.aliases.map((alias) => (
+              <button type="button" key={alias} className="alias-chip" aria-label={`Alias ${alias} verwijderen`} onClick={() => update(index, { aliases: item.aliases.filter((value) => value !== alias) })}>{alias} ✕</button>
+            ))}
+          </div>
+          <AddRow placeholder="Alias, zoals het gesproken wordt (bijv. ie ko pal)" others={item.aliases} label="Alias toevoegen" onAdd={(alias) => update(index, { aliases: [...item.aliases, alias.toLowerCase()] })} />
+        </NameRow>
+      ))}
+      <AddRow placeholder={placeholder} others={items.map((item) => item.name)} onAdd={(name) => onChange([...items, { name, aliases: [] }])} />
+    </div>
+  )
+}
+
+function ListsManager({ lists, defects, custom, onChange, onReset }: { lists: ListsData; defects: Defect[]; custom: boolean; onChange: (lists: ListsData) => void; onReset: () => void }) {
+  const [tab, setTab] = useState<ListsTab>('gebreken')
+  const [categoryName, setCategoryName] = useState(DEFAULT_CATEGORY)
+  const [componentName, setComponentName] = useState('')
+  const category = lists.categories.find((item) => item.name === categoryName) ?? lists.categories[0]
+  const component = category?.onderdelen.find((item) => item.label === componentName) ?? category?.onderdelen[0]
+
+  const setCategory = (name: string, patch: Partial<ListCategory>) => onChange({ ...lists, categories: lists.categories.map((item) => (item.name === name ? { ...item, ...patch } : item)) })
+  const setComponent = (label: string, patch: Partial<ComponentData>) =>
+    setCategory(category.name, { onderdelen: category.onderdelen.map((item) => (item.label === label ? { ...item, ...patch } : item)) })
+
+  const countWhere = (test: (defect: Defect) => boolean) => defects.filter(test).length
+  const inCategory = (defect: Defect) => defect.category === category?.name
+  const inComponent = (defect: Defect) => inCategory(defect) && defect.component === component?.label
+
+  const pickers = (withComponent: boolean) => (
+    <>
+      <div className="choice-sub">Categorie</div>
+      <ChipGroup options={lists.categories.map((item) => item.name)} value={category?.name ?? ''} onChange={(name) => { setCategoryName(name); setComponentName('') }} />
+      {withComponent && category && (
+        <>
+          <div className="choice-sub">Onderdeel</div>
+          <ChipGroup options={category.onderdelen.map((item) => item.label)} value={component?.label ?? ''} onChange={setComponentName} />
+        </>
+      )}
+    </>
+  )
+
+  return (
+    <div className="lists-manager">
+      <div className="lists-tabs" role="tablist">
+        {ListsTabs.map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>{label}</button>
+        ))}
+      </div>
+
+      {tab === 'gebreken' && category && (
+        <section className="detail-card">
+          {pickers(true)}
+          <div className="choice-sub">Categorie bewerken</div>
+          <NameRow
+            value={category.name}
+            usage={countWhere(inCategory)}
+            others={lists.categories.filter((item) => item !== category).map((item) => item.name)}
+            onRename={(name) => { setCategory(category.name, { name }); setCategoryName(name) }}
+            onDelete={() => { if (lists.categories.length > 1 && confirmDelete(category.name, countWhere(inCategory))) { onChange({ ...lists, categories: lists.categories.filter((item) => item !== category) }); setCategoryName('') } }}
+          />
+          <AddRow placeholder="Nieuwe categorie" others={lists.categories.map((item) => item.name)} onAdd={(name) => { onChange({ ...lists, categories: [...lists.categories, { name, materialAndBrand: false, onderdelen: [] }] }); setCategoryName(name) }} />
+          {component && (
+            <>
+              <div className="choice-sub">Onderdeel bewerken</div>
+              <NameRow
+                value={component.label}
+                usage={countWhere(inComponent)}
+                others={category.onderdelen.filter((item) => item !== component).map((item) => item.label)}
+                onRename={(label) => { setComponent(component.label, { label, name: label }); setComponentName(label) }}
+                onDelete={() => { if (confirmDelete(component.label, countWhere(inComponent))) { setCategory(category.name, { onderdelen: category.onderdelen.filter((item) => item !== component) }); setComponentName('') } }}
+              >
+                <label className="list-afmeting">
+                  <span>Afmetingen</span>
+                  <select value={component.afmeting} onChange={(event) => setComponent(component.label, { afmeting: event.target.value as Afmeting })}>
+                    <option value="lxb">lengte × breedte</option>
+                    <option value="oppervlakte">oppervlakte (m²)</option>
+                    <option value="lengte">lengte (m¹)</option>
+                    <option value="geen">geen</option>
+                  </select>
+                </label>
+              </NameRow>
+            </>
+          )}
+          <AddRow placeholder="Nieuw onderdeel" others={category.onderdelen.map((item) => item.label)} onAdd={(label) => { setCategory(category.name, { onderdelen: [...category.onderdelen, { name: label, label, afmeting: 'oppervlakte', eigenschappen: [], gebreken: [] }] }); setComponentName(label) }} />
+          {component && (
+            <>
+              <div className="choice-sub">Gebreken van {component.label}</div>
+              <StringListEditor
+                items={component.gebreken}
+                multiline
+                placeholder="Nieuw gebrek (standaardtekst)"
+                usageOf={(text) => countWhere((defect) => inComponent(defect) && defect.defect === text)}
+                onChange={(gebreken) => setComponent(component.label, { gebreken })}
+              />
+            </>
+          )}
+        </section>
+      )}
+
+      {tab === 'eigenschappen' && category && (
+        <section className="detail-card">
+          {pickers(true)}
+          {component ? (
+            <>
+              <div className="choice-sub">Eigenschappen van {component.label}</div>
+              <StringListEditor
+                items={component.eigenschappen}
+                placeholder="Nieuwe eigenschap (bijv. Dubbelwandig)"
+                usageOf={(tag) => countWhere((defect) => inComponent(defect) && (defect.tags ?? []).includes(tag))}
+                onChange={(eigenschappen) => setComponent(component.label, { eigenschappen })}
+              />
+              <div className="field-note">Vrije eigenschappen kun je in het formulier altijd zelf typen. Hier staan alleen de voorstellen.</div>
+            </>
+          ) : <div className="field-note">Deze categorie heeft nog geen onderdelen.</div>}
+        </section>
+      )}
+
+      {tab === 'materialen' && (
+        <section className="detail-card">
+          <AliasListEditor items={lists.materials} placeholder="Nieuw materiaal" usageOf={(name) => countWhere((defect) => defect.material === name)} onChange={(materials) => onChange({ ...lists, materials })} />
+          <div className="choice-sub">Categorieën met materiaal en merk</div>
+          <div className="chips">
+            {lists.categories.map((item) => (
+              <button type="button" key={item.name} className={`chip ${item.materialAndBrand ? 'selected' : ''}`} aria-pressed={item.materialAndBrand} onClick={() => setCategory(item.name, { materialAndBrand: !item.materialAndBrand })}>
+                {item.materialAndBrand && <Icon name="check" size={14} />}{item.name}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {tab === 'merken' && (
+        <section className="detail-card">
+          <AliasListEditor items={lists.brands} placeholder="Nieuw merk" usageOf={(name) => countWhere((defect) => defect.brand === name)} onChange={(brands) => onChange({ ...lists, brands })} />
+          <div className="field-note">Aliassen zijn schrijfwijzen die spraakherkenning vaak maakt. Daarnaast worden kleine spelfouten automatisch herkend.</div>
+        </section>
+      )}
+
+      {tab === 'acties' && (
+        <section className="detail-card">
+          <StringListEditor items={lists.actions} placeholder="Nieuwe actie" usageOf={(action) => countWhere((defect) => defect.action === action)} onChange={(actions) => onChange({ ...lists, actions })} />
+        </section>
+      )}
+
+      <div className="lists-footer">
+        <small>{custom ? 'Aangepaste lijsten (opgeslagen op dit apparaat).' : 'Standaardlijsten.'}</small>
+        <button type="button" className="action-button secondary" disabled={!custom} onClick={() => { if (window.confirm('Alle lijsten terugzetten naar de standaardwaarden? Eigen wijzigingen gaan verloren. Bestaande gebreken blijven staan.')) onReset() }}>Terug naar standaard</button>
+      </div>
+    </div>
+  )
+}
+
 function MethodPicker({ inspection, onPick }: { inspection: Project; onPick: (screen: Screen) => void }) {
   const methods: { title: string; sub: string; icon: IconName; target: Screen; tone: string }[] = [
     { title: 'Vaste velden', sub: 'Snel registreren', icon: 'list', target: 'd-defect', tone: 'd-green' },
@@ -1567,7 +1898,9 @@ function App() {
   const [weekOffset, setWeekOffset] = useState(0)
   const [editor, setEditor] = useState<EditorInit | null>(null)
   const [voiceMode, setVoiceMode] = useState<'defect' | 'project'>('defect')
-  const [customDefects, setCustomDefects] = useState<CustomDefects>(() => loadObject<CustomDefects>(CUSTOM_DEFECTS_KEY, {}))
+  const [lists, setLists] = useState<ListsData>(() => LISTS)
+  const [listsCustom, setListsCustom] = useState(() => { try { return localStorage.getItem(LISTS_KEY) !== null } catch { return false } })
+  const [recognized, setRecognized] = useState<Recognition[]>([])
   const [unknownType, setUnknownType] = useState('')
   const [looseLocation, setLooseLocation] = useState<LocationFields>(() => loadObject<LocationFields>(LOCATION_KEY, EMPTY_LOCATION))
   const [activeInspectionId, setActiveInspectionId] = useState<string | null>(null)
@@ -1641,10 +1974,6 @@ function App() {
   }, [])
 
   useEffect(() => {
-    saveStored(CUSTOM_DEFECTS_KEY, customDefects)
-  }, [customDefects])
-
-  useEffect(() => {
     saveStored(LOCATION_KEY, looseLocation)
   }, [looseLocation])
 
@@ -1654,6 +1983,7 @@ function App() {
 
   const resetDraft = () => {
     setUnknownType('')
+    setRecognized([])
     setDraft({ ...EMPTY_DRAFT, roofSection: defaultSection() })
     setDraftPhoto(null)
     setTranscript('')
@@ -1752,16 +2082,36 @@ function App() {
     }
   }
 
+  const changeLists = (next: ListsData) => {
+    applyLists(next)
+    setLists(next)
+    setListsCustom(true)
+    if (!saveStored(LISTS_KEY, next)) showToast('Opslaan mislukt: opslag is vol')
+  }
+
+  const resetLists = () => {
+    try { localStorage.removeItem(LISTS_KEY) } catch { /* ignore */ }
+    const next = defaultLists()
+    applyLists(next)
+    setLists(next)
+    setListsCustom(false)
+    showToast('Lijsten teruggezet naar standaard')
+  }
+
   const addUnknownType = () => {
     if (!draft.component) {
       showToast('Kies eerst een onderdeel')
       return
     }
     const label = unknownType.charAt(0).toUpperCase() + unknownType.slice(1)
-    const existing = defectOptions(draft.category, draft.component, customDefects).find((option) => option.toLowerCase() === label.toLowerCase())
+    const existing = defectOptions(draft.category, draft.component).find((option) => option.toLowerCase() === label.toLowerCase())
     if (!existing) {
-      const key = customKey(draft.category, draft.component)
-      setCustomDefects((current) => ({ ...current, [key]: [...(current[key] ?? []), label] }))
+      changeLists({
+        ...lists,
+        categories: lists.categories.map((category) =>
+          category.name !== draft.category ? category : { ...category, onderdelen: category.onderdelen.map((item) => (item.label === draft.component ? { ...item, gebreken: [...item.gebreken, label] } : item)) },
+        ),
+      })
     }
     setDraft((current) => ({ ...current, defect: existing ?? label }))
     setUnknownType('')
@@ -1782,7 +2132,7 @@ function App() {
     }
   }
 
-  const fieldCtx: FieldCtx = { sections: sectionNames, customDefects, unknownType, onAddUnknown: addUnknownType, onDismissUnknown: dismissUnknownType, photo: draftPhoto, onPhoto: attachPhoto }
+  const fieldCtx: FieldCtx = { sections: sectionNames, unknownType, onAddUnknown: addUnknownType, onDismissUnknown: dismissUnknownType, photo: draftPhoto, onPhoto: attachPhoto }
 
   const updateProject = (id: string, fields: ProjectFields) =>
     setProjects((current) => current.map((project) => (project.id === id ? { ...project, ...fields, name: fields.name || project.name } : project)))
@@ -2027,6 +2377,7 @@ function App() {
 
   const titleByScreen: Partial<Record<Screen, string>> = {
     planning: 'Agenda',
+    lists: 'Lijsten beheren',
     'project-detail': 'Project',
     'project-new': 'Nieuw project',
     'project-check': 'Controle project',
@@ -2070,6 +2421,7 @@ function App() {
             <div className="brand-sub">Schadenberg Dakwerken</div>
           </div>
           <DeviceToggle value={deviceMode} onChange={setDeviceMode} />
+          <button className="icon-button settings-button" onClick={() => navigate('lists')} aria-label="Lijsten beheren"><Icon name="settings" size={20} /></button>
           <button className="icon-button logout-button" onClick={logout} aria-label="Uitloggen"><Icon name="logout" size={20} /></button>
         </div>
         <div className="home-heading">
@@ -2158,6 +2510,14 @@ function App() {
         {!projectDraft.name.trim() && <div className="required-note">Vul een projectnaam in.</div>}
         <Button icon="check" disabled={!projectDraft.name.trim()} onClick={saveProject}>Bevestig</Button>
         <Button variant="secondary" onClick={startProjectVoice}>Opnieuw inspreken</Button>
+      </div>
+    )
+  } else if (screen === 'lists') {
+    content = (
+      <div className="screen-content lists-screen">
+        <SectionTitle eyebrow="Instellingen" title="Lijsten beheren" intro="Pas de keuzelijsten aan. Ze worden gebruikt in de formulieren en bij spraakherkenning." />
+        <ListsManager lists={lists} defects={defects} custom={listsCustom} onChange={changeLists} onReset={resetLists} />
+        <div className="home-footer">RooFlow · Schadenberg Dakwerken</div>
       </div>
     )
   } else if (screen === 'planning-method') {
@@ -2293,7 +2653,7 @@ function App() {
         <Button disabled={!transcript.trim() || recording} onClick={() => navigate('e-transcript')}>Verwerk tekst</Button>
       </div>
     </>
-    const live = parseSpeech(transcript, sectionNames, customDefects)
+    const live = parseSpeech(transcript, sectionNames)
     const projectLive = parseProjectSpeech(transcript)
     const projectVoice = voiceMode === 'project'
     const voiceTitle = projectVoice
@@ -2354,7 +2714,7 @@ function App() {
   } else if (screen === 'e-transcript') {
     const found = voiceMode === 'project'
       ? Object.entries(parseProjectSpeech(transcript)).filter(([key, value]) => ['client', 'address', 'roofType', 'area', 'contact', 'phone'].includes(key) && value).length
-      : Object.entries(parseSpeech(transcript, sectionNames, customDefects)).filter(([key, value]) => ['roofSection', 'component', 'defect', 'action', 'size', 'material', 'brand', 'tags', 'count', 'unknownType', 'note'].includes(key) && (Array.isArray(value) ? value.length > 0 : value)).length
+      : Object.entries(parseSpeech(transcript, sectionNames)).filter(([key, value]) => ['roofSection', 'component', 'defect', 'action', 'size', 'material', 'brand', 'tags', 'count', 'unknownType', 'note'].includes(key) && (Array.isArray(value) ? value.length > 0 : value)).length
     content = (
       <div className="screen-content">
         <SectionTitle eyebrow="Automatisch uitgeschreven" title="Transcriptie" intro="Controleer de tekst en pas hem aan waar nodig." />
@@ -2369,8 +2729,9 @@ function App() {
               setProjectDraft(parseProjectSpeech(transcript))
               navigate('project-check')
             } else {
-              const { unknownType: unknown, ...parsed } = parseSpeech(transcript, sectionNames, customDefects)
+              const { unknownType: unknown, recognized: spokenNames, ...parsed } = parseSpeech(transcript, sectionNames)
               setUnknownType(unknown)
+              setRecognized(spokenNames)
               setDraft({ ...parsed, count: parsed.count || '1', roofSection: parsed.roofSection || defaultSection() })
               navigate('e-check')
             }
@@ -2384,6 +2745,9 @@ function App() {
       <div className="screen-content">
         <SectionTitle eyebrow="Controle" title="Klopt dit zo?" intro="Pas de herkende velden aan als dat nodig is." />
         {deviceMode === 'phone' && locationCard}
+        {recognized
+          .filter((item) => (item.kind === 'Merk' ? draft.brand : draft.material) === item.name && compactText(item.from) !== compactText(item.name))
+          .map((item) => <div className="recognized-note" key={item.kind}>Herkend als <strong>{item.name}</strong> (uit ‘{item.from}’)</div>)}
         <DraftFields draft={draft} onChange={setDraft} ctx={fieldCtx} />
         {!draftValid && <div className="required-note">Vul dakvlak, onderdeel, gebrek en afmetingen in.</div>}
         <Button onClick={() => saveDefect('spraak')} icon="check" disabled={!draftValid}>Bevestig</Button>
@@ -2452,7 +2816,7 @@ function App() {
     )
   }
 
-  const isPlanningScreen = /^(planning|project)/.test(screen) || (voiceMode === 'project' && screen.startsWith('e-'))
+  const isPlanningScreen = /^(planning|project|lists)/.test(screen) || (voiceMode === 'project' && screen.startsWith('e-'))
 
   if (!supabaseConfigured) {
     return (
@@ -2508,7 +2872,7 @@ function App() {
       <div className={`phone device-${deviceMode} ${isMobile ? 'has-tabbar' : ''}`}>
         {screen !== 'home' && deviceMode === 'ipad' && !isPlanningScreen && <IpadSidebar screen={screen} activeInspection={activeInspection} defects={defects} user={session} location={location} onLocationChange={setLooseLocation} onNavigate={(next) => next === 'home' ? goHome() : navigate(next)} />}
         <div className={screen !== 'home' && deviceMode === 'ipad' && !isPlanningScreen ? 'ipad-workspace' : 'screen-frame'}>
-          {screen !== 'home' && <Header onBack={goBack} onHome={goHome} onLogout={logout} label={titleByScreen[screen] ?? ''} user={`${session.name} · ${session.role}`} />}
+          {screen !== 'home' && <Header onBack={goBack} onHome={goHome} onLogout={logout} onSettings={() => navigate('lists')} label={titleByScreen[screen] ?? ''} user={`${session.name} · ${session.role}`} />}
           <div className="screen-slide" key={screen}>{content}</div>
         </div>
         {isMobile && (
