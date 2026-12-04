@@ -2117,3 +2117,12 @@ a:hover { color: var(--accent); }
 .section-row { flex-wrap: wrap; }
 .section-row input { flex: 1 1 140px; min-width: 0; }
 .section-row small { white-space: normal; }
+
+/* Server sync: offline banner, local data upload */
+.sync-banner { position: absolute; z-index: 45; top: 66px; left: 0; right: 0; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 6px 12px; color: var(--text); font-size: 13px; font-weight: 600; background: var(--warning); text-align: center; }
+.device-ipad .sync-banner { top: 70px; }
+.sync-banner.is-error { color: var(--surface); background: var(--danger); }
+.sync-banner button { min-height: 32px; padding: 0 12px; color: inherit; font-weight: 700; background: transparent; border: 1px solid currentColor; border-radius: 12px; }
+.legacy-card { display: grid; gap: 10px; margin-top: 14px; padding: 16px; color: var(--text); background: var(--warning-soft); border: 1px solid var(--warning); border-radius: 12px; }
+.legacy-card strong { font-size: 17px; }
+.legacy-card span { font-size: 15px; line-height: 1.4; }

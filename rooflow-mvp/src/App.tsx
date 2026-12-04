@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type Rea
 import type { User } from '@supabase/supabase-js'
 import { supabase, supabaseConfigured } from './lib/supabase'
 import gebrekenData from './data/gebreken.json'
+import * as db from './lib/db'
 import { compactText, recognizeItem, type ListItem } from './lib/recognize'
 import { addDays, deleteAppointment, getAppointments, isoWeekNumber, parseISODate, saveAppointment, startOfWeek, toISODate, type Appointment } from './agendaService'
 
@@ -66,10 +67,11 @@ type Project = {
   /** m² */
   area: number | null
   notes: string
+  completed?: boolean
   createdAt: string
 }
 
-type ProjectFields = Omit<Project, 'id' | 'createdAt' | 'roofSections'>
+type ProjectFields = Omit<Project, 'id' | 'createdAt' | 'roofSections' | 'completed'>
 
 type ProjectDraft = {
   name: string
@@ -111,25 +113,6 @@ const draftToProjectFields = (d: ProjectDraft): ProjectFields => ({
   notes: d.notes.trim(),
 })
 
-function seedProjects(): Project[] {
-  const createdAt = new Date().toISOString()
-  const sections = (id: string): RoofSection[] => [{ id: `${id}-dv1`, name: 'Dakvlak 1' }]
-  return [
-    { id: 'zaandam', name: 'Bedrijfspand Zaandam', client: '', address: 'Industrieweg 14', city: 'Zaandam', roofSections: sections('zaandam'), contact: 'Sander de Boer', phone: '06 12 34 56 78', roofType: 'Bitumen plat dak', area: 850, notes: 'Sleutel bij receptie, dakluik via trappenhuis B', createdAt },
-    { id: 'purmerend', name: 'Basisschool De Linde', client: '', address: 'Lindelaan 3', city: 'Purmerend', roofSections: sections('purmerend'), contact: 'Marieke Jansen', phone: '06 87 65 43 21', roofType: 'EPDM', area: 420, notes: 'Aanmelden bij conciërge, ladder staat in berging', createdAt },
-    { id: 'amsterdam', name: 'Loods Amsterdam-Noord', client: '', address: 'Buiksloterweg 88', city: 'Amsterdam', roofSections: sections('amsterdam'), contact: 'Niels Vermeer', phone: '06 45 67 89 01', roofType: 'Bitumen met lichtkoepels', area: 1200, notes: 'Melden bij slagboom, toegang via technische ruimte', createdAt },
-  ]
-}
-
-function seedAppointments(): Appointment[] {
-  const monday = startOfWeek(new Date())
-  return [
-    { id: 'seed-1', projectId: 'zaandam', date: toISODate(monday), time: '08:30' },
-    { id: 'seed-2', projectId: 'purmerend', date: toISODate(addDays(monday, 1)), time: '11:00' },
-    { id: 'seed-3', projectId: 'amsterdam', date: toISODate(addDays(monday, 2)), time: '14:00' },
-  ]
-}
-
 // Older stored projects have no city / roof sections: "Straat 1, Plaats" is split, and every project gets "Dakvlak 1".
 // Only uses things defined above this point, because it runs while the module loads.
 function normalizeProject(raw: Record<string, unknown>): Project {
@@ -145,18 +128,15 @@ function normalizeProject(raw: Record<string, unknown>): Project {
   return { ...(raw as unknown as Project), address, city, roofSections: sections }
 }
 
-// Runs once per page load: stored projects, or the demo projects the first time.
-function loadProjects(): { projects: Project[]; seeded: boolean } {
+// The old localStorage data (before the data moved to Supabase): only read, to offer the one-time upload.
+function readLegacyProjects(): Project[] {
   try {
     const raw = localStorage.getItem(PROJECTS_KEY)
-    if (raw) {
-      const value = JSON.parse(raw)
-      if (Array.isArray(value)) return { projects: (value as Record<string, unknown>[]).map(normalizeProject), seeded: false }
-    }
-  } catch { /* fall through to demo data */ }
-  return { projects: seedProjects(), seeded: true }
+    const value = raw ? JSON.parse(raw) : null
+    if (Array.isArray(value)) return (value as Record<string, unknown>[]).map(normalizeProject)
+  } catch { /* no usable local data */ }
+  return []
 }
-const projectsLoad = loadProjects()
 
 const PHOTO =
   'https://images.unsplash.com/photo-1694415847950-973e7dcca94d?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixlib=rb-4.1.0&q=80&w=1080'
@@ -193,29 +173,41 @@ function defaultLists(): ListsData {
   }
 }
 
-function loadLists(): ListsData {
+// Lists from before the data moved to Supabase (only read for the one-time upload)
+function readLegacyLists(): ListsData | null {
   const lists = defaultLists()
+  let found = false
   try {
     const raw = localStorage.getItem(LISTS_KEY)
     const stored = raw ? JSON.parse(raw) : null
     if (stored && Array.isArray(stored.categories) && Array.isArray(stored.materials) && Array.isArray(stored.brands) && Array.isArray(stored.actions)) {
       Object.assign(lists, stored)
+      found = true
     }
   } catch { /* use the defaults */ }
-  // Defects that were added to a list from the speech check screen used to be stored separately: move them into the lists
   const custom = loadObject<Record<string, string[]>>(CUSTOM_DEFECTS_KEY, {})
-  let moved = false
   for (const [key, texts] of Object.entries(custom)) {
     const [categoryName, componentName] = key.split('|')
     const component = lists.categories.find((item) => item.name === categoryName)?.onderdelen.find((item) => item.label === componentName)
     if (!component || !Array.isArray(texts)) continue
-    for (const text of texts) if (!component.gebreken.includes(text)) { component.gebreken.push(text); moved = true }
+    for (const text of texts) if (!component.gebreken.includes(text)) { component.gebreken.push(text); found = true }
   }
-  if (Object.keys(custom).length) {
-    if (moved) saveStored(LISTS_KEY, lists)
-    try { localStorage.removeItem(CUSTOM_DEFECTS_KEY) } catch { /* ignore */ }
+  return found ? lists : null
+}
+
+function readLegacyBundle(): db.LegacyBundle | null {
+  const projects = readLegacyProjects()
+  const defects = readLegacyDefects(projects)
+  const appointments = loadStored<Appointment[]>('rooflow.agenda.v1', [])
+  const completed = loadStored<string[]>(COMPLETED_KEY, [])
+  const lists = readLegacyLists()
+  const demoNames = ['Bedrijfspand Zaandam', 'Basisschool De Linde', 'Loods Amsterdam-Noord']
+  const untouchedDemo = defects.length === 0 && !lists && completed.length === 0 && projects.every((item) => ['zaandam', 'purmerend', 'amsterdam'].includes(item.id) && demoNames.includes(item.name)) && appointments.every((item) => /^seed-/.test(item.id))
+  if (untouchedDemo || (!projects.length && !defects.length && !appointments.length && !lists)) {
+    db.clearLegacy()
+    return null
   }
-  return lists
+  return { projects, defects, appointments, completed, lists }
 }
 
 let LISTS: ListsData = defaultLists()
@@ -270,7 +262,10 @@ type Defect = {
   count: number
   note: string
   status: DefectStatus
+  /** Photo that is not on the server yet (data URL) */
   photo?: string
+  /** Path in the storage bucket "defect-photos" */
+  photoPath?: string
   source: 'vast' | 'spraak' | 'foto'
   createdAt: string
 }
@@ -357,14 +352,14 @@ function loadStored<T>(key: string, fallback: T): T {
   }
 }
 
-function loadDefects(): Defect[] {
+function readLegacyDefects(projects: Project[]): Defect[] {
   // Older data: inspectionId/inspectionName -> projectId/projectName; no roof section/location;
   // category "Dakbedekking" -> "Dakvlak plat"; "type" -> component/defect; material "Bitumen" -> "SBS bitumen".
   const raw = loadStored<Record<string, unknown>[]>(DEFECTS_KEY, [])
   return raw.map((entry) => {
     const { inspectionId, inspectionName, type, ...rest } = entry
     const projectId = (rest.projectId ?? inspectionId ?? null) as string | null
-    const project = projectsLoad.projects.find((item) => item.id === projectId)
+    const project = projects.find((item) => item.id === projectId)
     const projectName = (rest.projectName ?? inspectionName ?? 'Geen project') as string
     const material = rest.material === 'Bitumen' ? 'SBS bitumen' : (rest.material as string | undefined) ?? ''
     const storedCategory = rest.category as string | undefined
@@ -415,7 +410,7 @@ const defectTitle = (d: Defect) => d.component || d.defect
 const defectSummary = (d: Defect) => [d.component ? d.defect : '', d.action, fmtSize(d)].filter((part) => part && part !== '—').join(' · ')
 const defectProps = (d: Defect) => [d.material, d.brand, ...(d.tags ?? [])].filter(Boolean).join(', ')
 const statusClass = (status: string) => `s${status.replace(/ /g, '-').toLowerCase()}`
-const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
+const newId = () => db.uuid()
 
 const NUM_WORDS: Record<string, string> = {
   nul: '0', één: '1', een: '1', twee: '2', drie: '3', vier: '4', vijf: '5', zes: '6', zeven: '7', acht: '8', negen: '9', tien: '10',
@@ -656,7 +651,7 @@ function parseSpeech(text: string, sections: string[] | null = null): ParsedSpee
   return out
 }
 
-applyLists(loadLists())
+applyLists(defaultLists())
 
 function parseProjectSpeech(text: string): ProjectDraft {
   const out: ProjectDraft = { ...EMPTY_PROJECT_DRAFT }
@@ -1858,6 +1853,19 @@ function ListsManager({ lists, defects, custom, onChange, onReset }: { lists: Li
   )
 }
 
+/** Photo from the private bucket (signed url), or the photo that is still waiting to be uploaded */
+function PhotoThumb({ defect }: { defect: Defect }) {
+  const [url, setUrl] = useState<string | null>(defect.photo ?? null)
+  useEffect(() => {
+    if (defect.photo) { setUrl(defect.photo); return }
+    if (!defect.photoPath) { setUrl(null); return }
+    let active = true
+    void db.signedPhotoUrl(defect.photoPath).then((next) => { if (active) setUrl(next) })
+    return () => { active = false }
+  }, [defect.photo, defect.photoPath])
+  return url ? <img className="office-thumb" src={url} alt={`Foto ${defectTitle(defect)}`} /> : <span className="office-thumb empty"><Icon name="camera" size={16} /></span>
+}
+
 function MethodPicker({ inspection, onPick }: { inspection: Project; onPick: (screen: Screen) => void }) {
   const methods: { title: string; sub: string; icon: IconName; target: Screen; tone: string }[] = [
     { title: 'Vaste velden', sub: 'Snel registreren', icon: 'list', target: 'd-defect', tone: 'd-green' },
@@ -1951,20 +1959,28 @@ function App() {
   const [history, setHistory] = useState<Screen[]>([])
   const [toast, setToast] = useState('')
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
-  const [projects, setProjects] = useState<Project[]>(projectsLoad.projects)
+  const [projects, setProjects] = useState<Project[]>([])
+  const [dataState, setDataState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
+  const [dataError, setDataError] = useState('')
+  const [sync, setSync] = useState<db.SyncStatus>(db.getStatus())
+  const [legacy, setLegacy] = useState<db.LegacyBundle | null>(null)
+  const [uploading, setUploading] = useState(false)
+  const lastProjects = useRef<Project[] | null>(null)
+  const lastDefects = useRef<Defect[] | null>(null)
+  const wasOffline = useRef(false)
   const [projectDraft, setProjectDraft] = useState<ProjectDraft>(EMPTY_PROJECT_DRAFT)
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [weekOffset, setWeekOffset] = useState(0)
   const [editor, setEditor] = useState<EditorInit | null>(null)
   const [voiceMode, setVoiceMode] = useState<'defect' | 'project'>('defect')
   const [lists, setLists] = useState<ListsData>(() => LISTS)
-  const [listsCustom, setListsCustom] = useState(() => { try { return localStorage.getItem(LISTS_KEY) !== null } catch { return false } })
+  const [listsCustom, setListsCustom] = useState(false)
   const [recognized, setRecognized] = useState<Recognition[]>([])
   const [unknownType, setUnknownType] = useState('')
   const [looseLocation, setLooseLocation] = useState<LocationFields>(() => loadObject<LocationFields>(LOCATION_KEY, EMPTY_LOCATION))
   const [activeInspectionId, setActiveInspectionId] = useState<string | null>(null)
-  const [completedInspections, setCompletedInspections] = useState<string[]>(() => loadStored<string[]>(COMPLETED_KEY, []))
-  const [defects, setDefects] = useState<Defect[]>(loadDefects)
+  const [defects, setDefects] = useState<Defect[]>([])
+  const completedInspections = projects.filter((project) => project.completed).map((project) => project.id)
   const [safety, setSafety] = useState<Record<string, boolean>>({ Helm: false, Harnas: false, Ladder: false })
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT)
   const [draftPhoto, setDraftPhoto] = useState<string | null>(null)
@@ -2013,32 +2029,124 @@ function App() {
     return () => mq.removeEventListener('change', onChange)
   }, [])
 
-  useEffect(() => {
-    if (!saveStored(DEFECTS_KEY, defects)) showToast('Opslaan mislukt: opslag is vol')
-  }, [defects])
-
-  useEffect(() => {
-    if (!saveStored(PROJECTS_KEY, projects)) showToast('Opslaan mislukt: opslag is vol')
-  }, [projects])
-
   const refreshAgenda = async () => setAppointments(await getAppointments())
 
+  // Everything below keeps the screens in step with the server (see src/lib/db.ts)
+  useEffect(() => db.subscribeStatus(setSync), [])
+
+  const loadAll = async () => {
+    setDataState('loading')
+    setDataError('')
+    try {
+      const [loadedProjects, loadedDefects, loadedAppointments, storedLists] = await Promise.all([db.listProjects(), db.listDefects(), getAppointments(), db.getLists()])
+      lastProjects.current = loadedProjects
+      lastDefects.current = loadedDefects
+      setProjects(loadedProjects)
+      setDefects(loadedDefects)
+      setAppointments(loadedAppointments)
+      const nextLists = storedLists ?? defaultLists()
+      applyLists(nextLists)
+      setLists(nextLists)
+      setListsCustom(storedLists !== null)
+      setDataState('ready')
+    } catch (error) {
+      setDataError(error instanceof Error ? error.message : 'Gegevens laden mislukt')
+      setDataState('error')
+    }
+  }
+
+  const refreshTable = async (table: db.Table) => {
+    // Changes of our own that are not sent yet must not be overwritten by older server data
+    if (db.pendingCount() > 0) return
+    try {
+      if (table === 'projects') { const next = await db.listProjects(); lastProjects.current = next; setProjects(next) }
+      else if (table === 'defects') { const next = await db.listDefects(); lastDefects.current = next; setDefects(next) }
+      else if (table === 'appointments') await refreshAgenda()
+      else {
+        const stored = await db.getLists()
+        const next = stored ?? defaultLists()
+        applyLists(next)
+        setLists(next)
+        setListsCustom(stored !== null)
+      }
+    } catch { /* offline: keep what is on screen */ }
+  }
+
   useEffect(() => {
-    void (async () => {
-      try {
-        if (projectsLoad.seeded) for (const appointment of seedAppointments()) await saveAppointment(appointment)
-        await refreshAgenda()
-      } catch { /* agenda unavailable: show an empty agenda */ }
-    })()
-  }, [])
+    if (!supabaseConfigured) return
+    if (session) void loadAll()
+    else {
+      db.clearCache()
+      lastProjects.current = null
+      lastDefects.current = null
+      setProjects([])
+      setDefects([])
+      setAppointments([])
+      setLegacy(null)
+      setDataState('idle')
+    }
+  }, [session?.id])
+
+  // Changes made on screen go to the server (only what differs from the last known server state)
+  useEffect(() => {
+    if (dataState !== 'ready') return
+    if (lastProjects.current && lastProjects.current !== projects) db.pushProjects(lastProjects.current, projects)
+    lastProjects.current = projects
+  }, [projects, dataState])
+
+  useEffect(() => {
+    if (dataState !== 'ready') return
+    if (lastDefects.current && lastDefects.current !== defects) db.pushDefects(lastDefects.current, defects)
+    lastDefects.current = defects
+  }, [defects, dataState])
+
+  // Realtime: office sees new defects without refreshing
+  useEffect(() => {
+    if (dataState !== 'ready') return
+    const timers = new Map<db.Table, number>()
+    const unsubscribe = db.subscribeChanges((table) => {
+      window.clearTimeout(timers.get(table))
+      timers.set(table, window.setTimeout(() => void refreshTable(table), 250))
+    })
+    return () => {
+      unsubscribe()
+      timers.forEach((timer) => window.clearTimeout(timer))
+    }
+  }, [dataState])
+
+  // Back online with everything sent: fetch the server's version once
+  useEffect(() => {
+    if (!sync.online) wasOffline.current = true
+    else if (wasOffline.current && sync.pending === 0 && dataState === 'ready') {
+      wasOffline.current = false
+      for (const table of ['projects', 'defects', 'appointments', 'lists'] as db.Table[]) void refreshTable(table)
+    }
+  }, [sync.online, sync.pending])
+
+  // Old localStorage data: offer to upload it once
+  useEffect(() => {
+    if (dataState === 'ready') setLegacy(readLegacyBundle())
+  }, [dataState])
+
+  const uploadLocalData = async () => {
+    if (!legacy) return
+    setUploading(true)
+    try {
+      const result = await db.uploadLegacy(legacy)
+      db.clearLegacy()
+      setLegacy(null)
+      await loadAll()
+      showToast(`Geüpload: ${result.projects} projecten, ${result.defects} gebreken, ${result.appointments} afspraken`)
+    } catch (error) {
+      showToast(`Uploaden mislukt: ${(error as { message?: string })?.message ?? 'geen verbinding'}. Je lokale gegevens zijn bewaard.`)
+    } finally {
+      setUploading(false)
+    }
+  }
 
   useEffect(() => {
     saveStored(LOCATION_KEY, looseLocation)
   }, [looseLocation])
-
-  useEffect(() => {
-    saveStored(COMPLETED_KEY, completedInspections)
-  }, [completedInspections])
 
   const resetDraft = () => {
     setUnknownType('')
@@ -2094,7 +2202,7 @@ function App() {
 
   const finish = (message: string) => {
     if (activeInspectionId) {
-      setCompletedInspections((current) => current.includes(activeInspectionId) ? current : [...current, activeInspectionId])
+      setProjects((current) => current.map((project) => (project.id === activeInspectionId ? { ...project, completed: true } : project)))
     }
     setActiveInspectionId(null)
     goHome()
@@ -2145,11 +2253,11 @@ function App() {
     applyLists(next)
     setLists(next)
     setListsCustom(true)
-    if (!saveStored(LISTS_KEY, next)) showToast('Opslaan mislukt: opslag is vol')
+    void db.saveLists(next)
   }
 
   const resetLists = () => {
-    try { localStorage.removeItem(LISTS_KEY) } catch { /* ignore */ }
+    void db.deleteLists()
     const next = defaultLists()
     applyLists(next)
     setLists(next)
@@ -2516,6 +2624,13 @@ function App() {
           </div>
           <Icon name="chevron" size={18} />
         </button>
+        {legacy && (
+          <div className="legacy-card">
+            <strong>Lokale gegevens gevonden</strong>
+            <span>Op dit apparaat staan nog gegevens van vóór de server ({legacy.projects.length} projecten, {legacy.defects.length} gebreken). Upload ze eenmalig, daarna worden ze lokaal gewist.</span>
+            <Button onClick={uploadLocalData} disabled={uploading || !sync.online}>{uploading ? 'Bezig met uploaden…' : 'Lokale gegevens uploaden naar server'}</Button>
+          </div>
+        )}
         <div className="home-footer">RooFlow · Schadenberg Dakwerken</div>
       </div>
     )
@@ -2631,7 +2746,7 @@ function App() {
     const checked = defects.filter((defect) => defect.status !== 'Te controleren').length
     const canFinish = activeInspection && !completedInspections.includes(activeInspection.id)
     const exportButton = <Button variant="dark" icon="send" onClick={exportBaudex} disabled={total === 0}>Export naar Baudex</Button>
-    const thumb = (defect: Defect) => defect.photo ? <img className="office-thumb" src={defect.photo} alt={`Foto ${defectTitle(defect)}`} /> : <span className="office-thumb empty"><Icon name="camera" size={16} /></span>
+    const thumb = (defect: Defect) => <PhotoThumb defect={defect} />
     content = (
       <div className="screen-content office">
         <div className="office-title-row">
@@ -2671,7 +2786,7 @@ function App() {
                 <div className="office-group-head"><strong>{group.project}</strong><span>{group.section}</span><small>{group.items.length}</small></div>
                 {group.items.map((defect, index) => (
                   <div className="office-row" key={defect.id}>
-                    {defect.photo ? thumb(defect) : <div className="office-index">{String(group.items.length - index).padStart(2, '0')}</div>}
+                    {defect.photo || defect.photoPath ? thumb(defect) : <div className="office-index">{String(group.items.length - index).padStart(2, '0')}</div>}
                     <div className="office-copy"><small>{defect.component ? defect.category : ''}</small><strong>{defectTitle(defect)}</strong><span>{[defect.component ? defect.defect : '', defect.action, fmtSize(defect), defectProps(defect)].filter((part) => part && part !== '—').join(' · ')}</span></div>
                     <button className={`status-button ${statusClass(defect.status)}`} onClick={() => cycleStatus(defect.id)}>{defect.status}</button>
                   </div>
@@ -2921,6 +3036,37 @@ function App() {
     )
   }
 
+  if (dataState !== 'ready') {
+    return (
+      <main className={`app-shell mode-${deviceMode}`}>
+        <div className={`phone device-${deviceMode}`}>
+          <div className="login-screen">
+            <div className="brand-row">
+              <div className="brand-mark"><Icon name="roof" size={24} /></div>
+              <div>
+                <div className="brand-name">RooFlow</div>
+                <div className="brand-sub">Schadenberg Dakwerken</div>
+              </div>
+            </div>
+            {dataState === 'error' ? (
+              <>
+                <div className="login-heading">
+                  <div className="eyebrow">Geen verbinding</div>
+                  <div className="page-title">Gegevens laden mislukt</div>
+                </div>
+                <div className="login-error" role="alert">{dataError || 'Controleer je internetverbinding en probeer het opnieuw.'}</div>
+                <Button onClick={() => void loadAll()}>Opnieuw proberen</Button>
+                <Button variant="secondary" onClick={logout}>Uitloggen</Button>
+              </>
+            ) : (
+              <div className="page-intro" role="status">Gegevens laden…</div>
+            )}
+          </div>
+        </div>
+      </main>
+    )
+  }
+
   const tabs: { label: string; icon: IconName; target: Screen; active: boolean }[] = [
     { label: 'Planning', icon: 'building', target: 'planning', active: isPlanningScreen },
     { label: 'Nieuw gebrek', icon: 'plus', target: 'd-defect', active: !isPlanningScreen && /^[def]-/.test(screen) && screen !== 'd-office' },
@@ -2935,6 +3081,12 @@ function App() {
           {screen !== 'home' && <Header onBack={goBack} onHome={goHome} onLogout={logout} onSettings={() => navigate('lists')} label={titleByScreen[screen] ?? ''} user={`${session.name} · ${session.role}`} />}
           <div className="screen-slide" key={screen}>{content}</div>
         </div>
+        {(!sync.online || sync.error) && (
+          <div className={`sync-banner ${sync.online ? 'is-error' : ''}`} role="status">
+            <span>{!sync.online ? `Offline – wijzigingen worden later opgeslagen${sync.pending ? ` (${sync.pending} wachtend)` : ''}` : sync.error}</span>
+            {sync.online && <button type="button" onClick={db.clearError}>OK</button>}
+          </div>
+        )}
         {isMobile && (
           <nav className="tabbar" aria-label="Hoofdmenu">
             {tabs.map((tab) => (
@@ -2962,4 +3114,5 @@ function App() {
   )
 }
 
+export type { Project, Defect, ListsData, RoofSection }
 export default App

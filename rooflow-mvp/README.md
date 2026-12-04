@@ -1,0 +1,34 @@
+# RooFlow
+
+Inspectie-app voor dakwerken (React + Vite + Tailwind). Data en inloggen lopen via Supabase.
+
+## Supabase instellen
+
+1. Maak een project aan op [supabase.com](https://supabase.com) en maak onder **Authentication → Users** de gebruikers aan.
+2. Open **SQL Editor → New query**, plak de inhoud van [`supabase/schema.sql`](supabase/schema.sql) en klik **Run**.
+   Dit maakt de tabellen (`projects`, `roof_sections`, `defects`, `appointments`, `lists`), de beveiliging (RLS: alleen ingelogde gebruikers),
+   de private storage bucket `defect-photos` en realtime aan. Het script mag je opnieuw uitvoeren.
+
+## Omgevingsvariabelen
+
+| Variabele | Waar te vinden |
+| --- | --- |
+| `VITE_SUPABASE_URL` | Supabase → Project Settings → API → Project URL |
+| `VITE_SUPABASE_ANON_KEY` | Supabase → Project Settings → API → `anon` `public` key |
+
+Lokaal: kopieer `.env.example` naar `.env` en vul de twee waarden in. Op Vercel: zet ze onder Project Settings → Environment Variables en deploy opnieuw (Vite leest ze bij het builden).
+
+## Ontwikkelen
+
+```bash
+pnpm install
+pnpm dev                 # ontwikkelserver
+pnpm build               # productiebuild
+npm run test:recognize   # test van merk- en materiaalherkenning
+```
+
+## Gegevens
+
+- Alles wordt op de server opgeslagen en live gedeeld tussen ingelogde gebruikers. Foto's staan in de bucket `defect-photos` (`projectId/defectId.jpg`).
+- Zonder verbinding toont de app de laatste gegevens uit een lokale cache en zet wijzigingen in een wachtrij; die worden bij verbinding verstuurd.
+- Had je eerder lokale gegevens (localStorage)? Dan verschijnt op het startscherm de knop **Lokale gegevens uploaden naar server**.
