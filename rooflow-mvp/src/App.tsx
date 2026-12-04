@@ -2105,7 +2105,7 @@ function App() {
           </div>
           <Icon name="chevron" size={18} />
         </button>
-        <div className="home-footer">RooFlow · Vas&amp;Co × Schadenberg Dakwerken</div>
+        <div className="home-footer">RooFlow · Schadenberg Dakwerken</div>
       </div>
     )
   } else if (screen === 'planning') {
@@ -2533,7 +2533,7 @@ function App() {
         )}
         {toast && <div className="toast"><span><Icon name="check" size={17} /></span>{toast}</div>}
       </div>
-      <div className="photo-credit">RooFlow · Vas&amp;Co × Schadenberg Dakwerken · Foto door Lallaoke via Unsplash</div>
+      <div className="photo-credit">RooFlow · Schadenberg Dakwerken · Foto: Lallaoke via Unsplash</div>
     </main>
   )
 }
