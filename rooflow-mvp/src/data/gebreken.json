@@ -1,9 +1,45 @@
 {
- "bron": "Standaard gebreken Dakheboud.xlsx",
+ "bron": "Standaard gebreken Dakheboud.xlsx (tabblad Standaard gebreken). Categorie = kolom C, onderdeel = kolom B, gebreken = kolom D t/m O. Afmeting, eigenschappen, materialen en merken zijn aanvullingen die niet in de Excel staan.",
+ "acties": [
+  "Vervangen",
+  "Repareren",
+  "Reinigen",
+  "Controleren",
+  "Anders"
+ ],
  "categories": [
   {
-   "id": "dakbedekking",
-   "name": "Dakbedekking",
+   "id": "ballast",
+   "name": "Ballast",
+   "materials": [],
+   "brands": [],
+   "onderdelen": [
+    {
+     "name": "Grind",
+     "label": "Grind",
+     "afmeting": "oppervlakte",
+     "eigenschappen": [],
+     "gebreken": [
+      "Het dakgrind is zwaar vervuild",
+      "Het dakgrind is niet gelijkmatig verspreid over het dakvlak"
+     ]
+    },
+    {
+     "name": "Tegels",
+     "label": "Tegels",
+     "afmeting": "oppervlakte",
+     "eigenschappen": [],
+     "gebreken": [
+      "De aanwezige tegels staan koud op het dak",
+      "Er is een gebroken tegel geconstateerd",
+      "De aanwezige tegels zijn glad door vervuiling"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "dakvlak-plat",
+   "name": "Dakvlak plat",
    "materials": [
     "SBS bitumen",
     "APP bitumen",
@@ -20,186 +56,13 @@
     "Soprema",
     "Anders"
    ],
-   "types": [
+   "onderdelen": [
     {
      "name": "Plooivorming",
      "label": "Plooivorming",
-     "descriptions": [
-      "In de dakbedekking is duidelijke plooivorming zichtbaar.",
-      "De dakbaan heeft zich vervormd door krimpwerking",
-      "In de opstandstrook is duidelijke plooivorming zichtbaar",
-      "In de randstrook is duidelijke plooivorming zichtbaar"
-     ]
-    },
-    {
-     "name": "Blaasvorming",
-     "label": "Blaasvorming",
-     "descriptions": [
-      "Er is een luchtblaas in de dakbedekking geconstateerd",
-      "Er is een waterblaas in de dakbedekking geconstateerd",
-      "In de opstandstrook is een luchtblaas aanwezig",
-      "Er is een waterblaas in de opstandstrook geconstateerd",
-      "In de randstrook is een luchtblaas aanwezig",
-      "Er is een waterblaas in de randstrook geconstateerd"
-     ]
-    },
-    {
-     "name": "Vervuiling",
-     "label": "Vervuiling",
-     "descriptions": [
-      "Het dakvlak is sterk vervuild met mos, waardoor de afwatering wordt belemmerd",
-      "Er is overmatig veel vervuiling door bladval geconstateerd",
-      "Er is overmatig veel vervuiling geconstateerd"
-     ]
-    },
-    {
-     "name": "Wateraccumulatie / waterhuishouding",
-     "label": "Wateraccumulatie / waterhuishouding",
-     "descriptions": [
-      "Het afschot van het dak is onvoldoende",
-      "Het dakvlak is plaatselijk verzakt",
-      "De afvoer bevindt zich niet op het laagste punt van het dakvlak"
-     ]
-    },
-    {
-     "name": "Craquelé",
-     "label": "Craquelé",
-     "descriptions": [
-      "De dakbedekking vertoont plaatselijk fijne scheurtjes in de toplaag",
-      "De dakbedekking vertoont over het gehele dakvlak fijne scheurtjes in de toplaag",
-      "De opstandstrook vertoont plaatselijk fijne scheurtjes",
-      "De randstrook vertoont plaatselijk fijne scheurtjes"
-     ]
-    },
-    {
-     "name": "Mudcurling",
-     "label": "Mudcurling",
-     "descriptions": [
-      "Er is plaatselijk krulvorming door vocht en veroudering geconstateerd",
-      "Over het gehele dakvlak is krulvorming door vocht en veroudering zichtbaar"
-     ]
-    },
-    {
-     "name": "Pimpling",
-     "label": "Pimpling",
-     "descriptions": [
-      "De dakbedekking vertoont plaatselijk kleine bultjes in de toplaag",
-      "De dakbedekking vertoont over het gehele dakvlak kleine bultjes in de toplaag"
-     ]
-    },
-    {
-     "name": "Krimp in banen",
-     "label": "Krimp in banen",
-     "descriptions": [
-      "De naden van de dakbedekking zijn plaatselijk opengetrokken",
-      "De dakbedekking staat onder spanning door krimp"
-     ]
-    },
-    {
-     "name": "Vloeibare afdichting / kitwerk",
-     "label": "Vloeibare afdichting / kitwerk",
-     "descriptions": [
-      "De coating is uitgedroogd en vertoont scheuren",
-      "Het kitwerk is plaatselijk verhard of laat los",
-      "De kitranden hebben hun hechting verloren"
-     ]
-    },
-    {
-     "name": "Veroudering",
-     "label": "Veroudering",
-     "descriptions": [
-      "De dakbedekking vertoont duidelijke sporen van ouderdom"
-     ]
-    },
-    {
-     "name": "Algehele indruk",
-     "label": "Algehele indruk",
-     "descriptions": []
-    },
-    {
-     "name": "Loszittende stroken",
-     "label": "Loszittende stroken",
-     "descriptions": [
-      "De opstandstrook heeft plaatselijk zijn hechting verloren",
-      "De randstrook heeft plaatselijk zijn hechting verloren"
-     ]
-    },
-    {
-     "name": "Uitzakken stroken",
-     "label": "Uitzakken stroken",
-     "descriptions": [
-      "De opstandstrook is naar beneden gezakt",
-      "De randstrook is naar beneden gezakt"
-     ]
-    },
-    {
-     "name": "Randafwerkingsprofielen",
-     "label": "Randafwerkingsprofielen",
-     "descriptions": [
-      "De aluminium daktrim is losgeraakt",
-      "De aluminium daktrim is beschadigd",
-      "De monotrim is losgeraakt",
-      "De monotrim is beschadigd",
-      "De kitnaden van de monotrim zijn vergaan",
-      "De dakrandkap is losgeraakt",
-      "De dakrandkap is beschadigd",
-      "De zinken deklijst is losgeraakt",
-      "De zinken deklijst is beschadigd",
-      "De soldeernaden van de zinken deklijst zijn lek",
-      "De betonnen afdekker is beschadigd",
-      "De kitnaden van de betonnen afdekker zijn vergaan"
-     ]
-    },
-    {
-     "name": "Algehele indruk opgaand werk",
-     "label": "Algehele indruk opgaand werk",
-     "descriptions": []
-    }
-   ]
-  },
-  {
-   "id": "ballast",
-   "name": "Ballast",
-   "materials": [
-    "Anders"
-   ],
-   "brands": [
-    "Anders"
-   ],
-   "types": [
-    {
-     "name": "Grind",
-     "label": "Grind",
-     "descriptions": [
-      "Het dakgrind is zwaar vervuild",
-      "Het dakgrind is niet gelijkmatig verspreid over het dakvlak"
-     ]
-    },
-    {
-     "name": "Tegels",
-     "label": "Tegels",
-     "descriptions": [
-      "De aanwezige tegels staan koud op het dak",
-      "Er is een gebroken tegel geconstateerd",
-      "De aanwezige tegels zijn glad door vervuiling"
-     ]
-    }
-   ]
-  },
-  {
-   "id": "dakvlak-plat",
-   "name": "Dakvlak plat",
-   "materials": [
-    "Anders"
-   ],
-   "brands": [
-    "Anders"
-   ],
-   "types": [
-    {
-     "name": "Plooivorming",
-     "label": "Plooivorming",
-     "descriptions": [
+     "afmeting": "oppervlakte",
+     "eigenschappen": [],
+     "gebreken": [
       "In de dakbedekking is duidelijke plooivorming zichtbaar.",
       "De dakbaan heeft zich vervormd door krimpwerking"
      ]
@@ -207,7 +70,9 @@
     {
      "name": "Blaasvorming",
      "label": "Blaasvorming",
-     "descriptions": [
+     "afmeting": "lxb",
+     "eigenschappen": [],
+     "gebreken": [
       "Er is een luchtblaas in de dakbedekking geconstateerd",
       "Er is een waterblaas in de dakbedekking geconstateerd"
      ]
@@ -215,7 +80,9 @@
     {
      "name": "Vervuiling",
      "label": "Vervuiling",
-     "descriptions": [
+     "afmeting": "oppervlakte",
+     "eigenschappen": [],
+     "gebreken": [
       "Het dakvlak is sterk vervuild met mos, waardoor de afwatering wordt belemmerd",
       "Er is overmatig veel vervuiling door bladval geconstateerd",
       "Er is overmatig veel vervuiling geconstateerd"
@@ -224,7 +91,9 @@
     {
      "name": "Wateraccumulatie / waterhuishouding",
      "label": "Wateraccumulatie / waterhuishouding",
-     "descriptions": [
+     "afmeting": "oppervlakte",
+     "eigenschappen": [],
+     "gebreken": [
       "Het afschot van het dak is onvoldoende",
       "Het dakvlak is plaatselijk verzakt",
       "De afvoer bevindt zich niet op het laagste punt van het dakvlak"
@@ -233,7 +102,9 @@
     {
      "name": "Craquelé",
      "label": "Craquelé",
-     "descriptions": [
+     "afmeting": "oppervlakte",
+     "eigenschappen": [],
+     "gebreken": [
       "De dakbedekking vertoont plaatselijk fijne scheurtjes in de toplaag",
       "De dakbedekking vertoont over het gehele dakvlak fijne scheurtjes in de toplaag"
      ]
@@ -241,7 +112,9 @@
     {
      "name": "Mudcurling",
      "label": "Mudcurling",
-     "descriptions": [
+     "afmeting": "oppervlakte",
+     "eigenschappen": [],
+     "gebreken": [
       "Er is plaatselijk krulvorming door vocht en veroudering geconstateerd",
       "Over het gehele dakvlak is krulvorming door vocht en veroudering zichtbaar"
      ]
@@ -249,7 +122,9 @@
     {
      "name": "Pimpling",
      "label": "Pimpling",
-     "descriptions": [
+     "afmeting": "oppervlakte",
+     "eigenschappen": [],
+     "gebreken": [
       "De dakbedekking vertoont plaatselijk kleine bultjes in de toplaag",
       "De dakbedekking vertoont over het gehele dakvlak kleine bultjes in de toplaag"
      ]
@@ -257,7 +132,9 @@
     {
      "name": "Krimp in banen",
      "label": "Krimp in banen",
-     "descriptions": [
+     "afmeting": "lengte",
+     "eigenschappen": [],
+     "gebreken": [
       "De naden van de dakbedekking zijn plaatselijk opengetrokken",
       "De dakbedekking staat onder spanning door krimp"
      ]
@@ -265,7 +142,9 @@
     {
      "name": "Vloeibare afdichting / kitwerk 2",
      "label": "Vloeibare afdichting / kitwerk",
-     "descriptions": [
+     "afmeting": "lengte",
+     "eigenschappen": [],
+     "gebreken": [
       "De coating is uitgedroogd en vertoont scheuren",
       "Het kitwerk is plaatselijk verhard of laat los",
       "De kitranden hebben hun hechting verloren"
@@ -274,14 +153,18 @@
     {
      "name": "Veroudering",
      "label": "Veroudering",
-     "descriptions": [
+     "afmeting": "oppervlakte",
+     "eigenschappen": [],
+     "gebreken": [
       "De dakbedekking vertoont duidelijke sporen van ouderdom"
      ]
     },
     {
      "name": "Algehele indruk",
      "label": "Algehele indruk",
-     "descriptions": []
+     "afmeting": "oppervlakte",
+     "eigenschappen": [],
+     "gebreken": []
     }
    ]
   },
@@ -289,16 +172,28 @@
    "id": "dakranden-opgaand-werk",
    "name": "Dakranden / opgaand werk",
    "materials": [
+    "SBS bitumen",
+    "APP bitumen",
+    "EPDM",
+    "PVC",
+    "TPO",
     "Anders"
    ],
    "brands": [
+    "Icopal",
+    "Derbigum",
+    "Firestone",
+    "IKO",
+    "Soprema",
     "Anders"
    ],
-   "types": [
+   "onderdelen": [
     {
      "name": "Plooivorming",
      "label": "Plooivorming",
-     "descriptions": [
+     "afmeting": "lengte",
+     "eigenschappen": [],
+     "gebreken": [
       "In de opstandstrook is duidelijke plooivorming zichtbaar",
       "In de randstrook is duidelijke plooivorming zichtbaar"
      ]
@@ -306,7 +201,9 @@
     {
      "name": "Blaasvorming",
      "label": "Blaasvorming",
-     "descriptions": [
+     "afmeting": "lxb",
+     "eigenschappen": [],
+     "gebreken": [
       "In de opstandstrook is een luchtblaas aanwezig",
       "Er is een waterblaas in de opstandstrook geconstateerd",
       "In de randstrook is een luchtblaas aanwezig",
@@ -316,7 +213,9 @@
     {
      "name": "Loszittende stroken",
      "label": "Loszittende stroken",
-     "descriptions": [
+     "afmeting": "lengte",
+     "eigenschappen": [],
+     "gebreken": [
       "De opstandstrook heeft plaatselijk zijn hechting verloren",
       "De randstrook heeft plaatselijk zijn hechting verloren"
      ]
@@ -324,7 +223,9 @@
     {
      "name": "Uitzakken stroken",
      "label": "Uitzakken stroken",
-     "descriptions": [
+     "afmeting": "lengte",
+     "eigenschappen": [],
+     "gebreken": [
       "De opstandstrook is naar beneden gezakt",
       "De randstrook is naar beneden gezakt"
      ]
@@ -332,7 +233,9 @@
     {
      "name": "Craquelé 2",
      "label": "Craquelé",
-     "descriptions": [
+     "afmeting": "lengte",
+     "eigenschappen": [],
+     "gebreken": [
       "De opstandstrook vertoont plaatselijk fijne scheurtjes",
       "De randstrook vertoont plaatselijk fijne scheurtjes"
      ]
@@ -340,7 +243,9 @@
     {
      "name": "Randafwerkingsprofielen",
      "label": "Randafwerkingsprofielen",
-     "descriptions": [
+     "afmeting": "lengte",
+     "eigenschappen": [],
+     "gebreken": [
       "De aluminium daktrim is losgeraakt",
       "De aluminium daktrim is beschadigd",
       "De monotrim is losgeraakt",
@@ -358,24 +263,24 @@
     {
      "name": "Algehele indruk opgaand werk",
      "label": "Algehele indruk opgaand werk",
-     "descriptions": []
+     "afmeting": "lengte",
+     "eigenschappen": [],
+     "gebreken": []
     }
    ]
   },
   {
    "id": "doorvoeren",
    "name": "Doorvoeren",
-   "materials": [
-    "Anders"
-   ],
-   "brands": [
-    "Anders"
-   ],
-   "types": [
+   "materials": [],
+   "brands": [],
+   "onderdelen": [
     {
      "name": "Hemelwaterafvoeren",
      "label": "Hemelwaterafvoeren",
-     "descriptions": [
+     "afmeting": "geen",
+     "eigenschappen": [],
+     "gebreken": [
       "De afvoer is verstopt",
       "De pluvia-afvoer is lek",
       "De aansluiting van de afvoer is gescheurd of lek",
@@ -387,7 +292,9 @@
     {
      "name": "Noodoverlopen",
      "label": "Noodoverlopen",
-     "descriptions": [
+     "afmeting": "geen",
+     "eigenschappen": [],
+     "gebreken": [
       "De noodoverloop is lek",
       "De noodoverloop is beschadigd"
      ]
@@ -395,7 +302,9 @@
     {
      "name": "Ontluchtingen",
      "label": "Ontluchtingen",
-     "descriptions": [
+     "afmeting": "geen",
+     "eigenschappen": [],
+     "gebreken": [
       "De ontluchtingskap ontbreekt of is beschadigd",
       "De aansluiting van de ontluchting is lek",
       "De aansluiting van de ontluchting is gescheurd",
@@ -405,7 +314,9 @@
     {
      "name": "Rookgasdoorvoeren",
      "label": "Rookgasdoorvoeren",
-     "descriptions": [
+     "afmeting": "geen",
+     "eigenschappen": [],
+     "gebreken": [
       "De afdichting rondom de rookgasafvoer is beschadigd",
       "De rookgasdoorvoerkap ontbreekt of is beschadigd",
       "De rookgasafvoer heeft geen functie meer"
@@ -414,7 +325,9 @@
     {
      "name": "Ventilatoren",
      "label": "Ventilatoren",
-     "descriptions": [
+     "afmeting": "geen",
+     "eigenschappen": [],
+     "gebreken": [
       "De voetplaat van de ventilator is los of lek",
       "De afdichting rond de ventilator is vergaan",
       "De ventilatorkap ontbreekt of is beschadigd",
@@ -424,7 +337,15 @@
     {
      "name": "Lichtkoepels",
      "label": "Lichtkoepels",
-     "descriptions": [
+     "afmeting": "lxb",
+     "eigenschappen": [
+      "Enkelwandig",
+      "Dubbelwandig",
+      "Driewandig",
+      "Helder",
+      "Opaal"
+     ],
+     "gebreken": [
       "De lichtkoepel vertoont scheurvorming",
       "De afdichting van de lichtkoepel is vergaan",
       "De lichtkoepel is gebroken of vervormd",
@@ -435,7 +356,9 @@
     {
      "name": "Lichtstraten",
      "label": "Lichtstraten",
-     "descriptions": [
+     "afmeting": "lxb",
+     "eigenschappen": [],
+     "gebreken": [
       "De lichtstraat vertoont lekkage bij de aansluiting",
       "De afdichtingsrubbers van de lichtstraat zijn verhard of gescheurd",
       "De panelen van de lichtstraat zijn beschadigd",
@@ -445,7 +368,9 @@
     {
      "name": "Poeren",
      "label": "Poeren",
-     "descriptions": [
+     "afmeting": "lxb",
+     "eigenschappen": [],
+     "gebreken": [
       "De aansluiting van de poer op de dakbedekking is beschadigd",
       "De kit rondom de poer is losgelaten",
       "De coating rondom de poer is losgelaten"
@@ -454,7 +379,9 @@
     {
      "name": "Schoorstenen / verzameldoorvoeren",
      "label": "Schoorstenen / verzameldoorvoeren",
-     "descriptions": [
+     "afmeting": "lxb",
+     "eigenschappen": [],
+     "gebreken": [
       "De aansluiting van de gemetselde schoorsteen vertoont lekkage",
       "De aansluiting van de metalen schoorsteen vertoont lekkage"
      ]
@@ -464,17 +391,15 @@
   {
    "id": "loodslabben-loodvervanger",
    "name": "Loodslabben / loodvervanger",
-   "materials": [
-    "Anders"
-   ],
-   "brands": [
-    "Anders"
-   ],
-   "types": [
+   "materials": [],
+   "brands": [],
+   "onderdelen": [
     {
      "name": "Scheurvorming",
      "label": "Scheurvorming",
-     "descriptions": [
+     "afmeting": "lengte",
+     "eigenschappen": [],
+     "gebreken": [
       "In het lood is scheurvorming ontstaan",
       "De loodslab vertoont breuken door ouderdom"
      ]
@@ -482,14 +407,18 @@
     {
      "name": "Capillair",
      "label": "Capillair",
-     "descriptions": [
+     "afmeting": "lengte",
+     "eigenschappen": [],
+     "gebreken": [
       "Er treedt capillaire lekkage op via een overlap of te lange loodslab"
      ]
     },
     {
      "name": "Bevestiging",
      "label": "Bevestiging",
-     "descriptions": [
+     "afmeting": "lengte",
+     "eigenschappen": [],
+     "gebreken": [
       "Het voetlood is losgeraakt van de muur of kimfixatie",
       "De bevestiging van het voetlood is vergaan",
       "Het voetlood is afgesneden of niet meer aanwezig",

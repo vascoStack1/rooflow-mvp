@@ -1935,3 +1935,19 @@ label.shutter { display: grid; place-items: center; cursor: pointer; }
 .office-group-head strong { font-size: 15px; }
 .office-group-head span { font-size: 15px; font-weight: 700; color: var(--green-900); }
 .office-group-head small { margin-left: auto; color: var(--muted); font-size: 13px; }
+
+/* Gebrekformulier: onderdeel, gebrek, afmetingen, eigenschappen, foto */
+.choice-section select { width: 100%; min-height: 52px; padding: 0 12px; color: var(--ink); font-size: 16px; background: #fff; border: 1px solid #cdd7d0; border-radius: 12px; }
+.defect-text { width: 100%; min-height: 52px; margin-top: 10px; padding: 0 14px; color: var(--ink); font-size: 16px; background: #fff; border: 1px solid #cdd7d0; border-radius: 12px; }
+.measure-lxb { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+.measure-lxb input { flex: 1; min-width: 0; width: 100%; min-height: 52px; padding: 0 14px; color: var(--ink); font-size: 17px; background: #fff; border: 1px solid #cdd7d0; border-radius: 12px; }
+.choice-sub { margin: 12px 0 6px; color: var(--muted); font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.tag-add { display: flex; gap: 8px; margin-top: 12px; }
+.tag-add input { flex: 1; min-width: 0; min-height: 48px; padding: 0 14px; color: var(--ink); font-size: 16px; background: #fff; border: 1px solid #cdd7d0; border-radius: 12px; }
+.tag-add button { min-height: 48px; padding: 0 16px; color: var(--green-900); font-size: 15px; font-weight: 700; background: var(--green-50); border: 0; border-radius: 12px; }
+.tag-add button:disabled { opacity: .5; }
+.photo-preview { display: block; width: 100%; max-height: 260px; margin-bottom: 10px; object-fit: cover; border-radius: 12px; }
+.photo-actions { display: flex; gap: 10px; align-items: center; }
+.photo-pick { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 18px; color: var(--green-900); font-weight: 700; background: var(--green-50); border-radius: 12px; cursor: pointer; }
+.photo-remove { min-height: 48px; padding: 0 14px; color: #8a2d1c; font-weight: 700; background: transparent; border: 0; }
+.office-note { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; font-weight: 400; }
