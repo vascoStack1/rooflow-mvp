@@ -848,6 +848,28 @@ function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
   return <svg {...common}>{paths[name]}</svg>
 }
 
+const LOGO_URL = `${import.meta.env.BASE_URL}schadenberg-logo.png`
+const MARK_URL = `${import.meta.env.BASE_URL}schadenberg-beeldmerk.png`
+
+/** Full logo with wordmark. Only the width is set, so it is never distorted. */
+function FullLogo() {
+  return <img className="brand-logo" src={LOGO_URL} alt="Schadenberg" />
+}
+
+/** Logo mark on a white rounded chip, so it can also sit on dark blue without being recoloured. */
+function MarkChip() {
+  return <span className="logo-chip"><img src={MARK_URL} alt="Schadenberg" /></span>
+}
+
+function Footer() {
+  return (
+    <div className="home-footer">
+      <span className="footer-logo-wrap"><img className="footer-logo" src={LOGO_URL} alt="Schadenberg" /></span>
+      <span>RooFlow · Schadenberg Dakwerken</span>
+    </div>
+  )
+}
+
 function Header({
   onBack,
   onHome,
@@ -855,6 +877,7 @@ function Header({
   onSettings,
   label,
   user,
+  logo,
 }: {
   onBack: () => void
   onHome: () => void
@@ -862,6 +885,8 @@ function Header({
   onSettings: () => void
   label: string
   user: string
+  /** Logo mark as the home button (screens without the iPad sidebar, which has the logo itself) */
+  logo: boolean
 }) {
   return (
     <div className="topbar">
@@ -873,9 +898,13 @@ function Header({
         <div className="topbar-user">{user}</div>
       </div>
       <div className="topbar-actions">
-        <button className="icon-button" onClick={onHome} aria-label="Naar start">
-          <Icon name="home" size={20} />
-        </button>
+        {logo ? (
+          <button className="logo-button" onClick={onHome} aria-label="Naar start"><MarkChip /></button>
+        ) : (
+          <button className="icon-button" onClick={onHome} aria-label="Naar start">
+            <Icon name="home" size={20} />
+          </button>
+        )}
         <button className="icon-button" onClick={onSettings} aria-label="Lijsten beheren">
           <Icon name="settings" size={20} />
         </button>
@@ -919,8 +948,8 @@ function LoginScreen({ view, onViewChange }: { view: ViewMode; onViewChange: (vi
 
   return (
     <form className="login-screen" onSubmit={submit}>
+      <FullLogo />
       <div className="brand-row">
-        <div className="brand-mark"><Icon name="roof" size={24} /></div>
         <div>
           <div className="brand-name">RooFlow</div>
           <div className="brand-sub">Schadenberg Dakwerken</div>
@@ -1911,7 +1940,7 @@ function IpadSidebar({
   return (
     <aside className="ipad-sidebar">
       <button className="sidebar-brand" onClick={() => onNavigate('home')}>
-        <span><Icon name="roof" size={22} /></span>
+        <MarkChip />
         <div><strong>RooFlow</strong><small>Schadenberg Dakwerken</small></div>
       </button>
       <div className="sidebar-project">
@@ -2582,7 +2611,7 @@ function App() {
     content = (
       <div className="home-screen">
         <div className="brand-row">
-          <div className="brand-mark"><Icon name="roof" size={24} /></div>
+          <MarkChip />
           <div>
             <div className="brand-name">RooFlow</div>
             <div className="brand-sub">Schadenberg Dakwerken</div>
@@ -2631,7 +2660,7 @@ function App() {
             <Button onClick={uploadLocalData} disabled={uploading || !sync.online}>{uploading ? 'Bezig met uploaden…' : 'Lokale gegevens uploaden naar server'}</Button>
           </div>
         )}
-        <div className="home-footer">RooFlow · Schadenberg Dakwerken</div>
+        <Footer />
       </div>
     )
   } else if (screen === 'planning') {
@@ -2692,7 +2721,7 @@ function App() {
       <div className="screen-content lists-screen">
         <SectionTitle eyebrow="Instellingen" title="Lijsten beheren" intro="Pas de keuzelijsten aan. Ze worden gebruikt in de formulieren en bij spraakherkenning." />
         <ListsManager lists={lists} defects={defects} custom={listsCustom} onChange={changeLists} onReset={resetLists} />
-        <div className="home-footer">RooFlow · Schadenberg Dakwerken</div>
+        <Footer />
       </div>
     )
   } else if (screen === 'planning-method') {
@@ -2996,10 +3025,10 @@ function App() {
   if (!supabaseConfigured) {
     return (
       <main className={`app-shell mode-${deviceMode}`}>
-        <div className={`phone device-${deviceMode}`}>
+        <div className={`phone device-${deviceMode} login-frame`}>
           <div className="login-screen">
+            <FullLogo />
             <div className="brand-row">
-              <div className="brand-mark"><Icon name="roof" size={24} /></div>
               <div>
                 <div className="brand-name">RooFlow</div>
                 <div className="brand-sub">Schadenberg Dakwerken</div>
@@ -3021,7 +3050,7 @@ function App() {
   if (!authReady) {
     return (
       <main className={`app-shell mode-${deviceMode}`}>
-        <div className={`phone device-${deviceMode}`}><div className="login-screen"><div className="page-intro">Laden…</div></div></div>
+        <div className={`phone device-${deviceMode} login-frame`}><div className="login-screen"><div className="page-intro">Laden…</div></div></div>
       </main>
     )
   }
@@ -3029,7 +3058,7 @@ function App() {
   if (!session) {
     return (
       <main className={`app-shell mode-${deviceMode}`}>
-        <div className={`phone device-${deviceMode}`}>
+        <div className={`phone device-${deviceMode} login-frame`}>
           <LoginScreen view={deviceMode} onViewChange={setDeviceMode} />
         </div>
       </main>
@@ -3039,10 +3068,10 @@ function App() {
   if (dataState !== 'ready') {
     return (
       <main className={`app-shell mode-${deviceMode}`}>
-        <div className={`phone device-${deviceMode}`}>
+        <div className={`phone device-${deviceMode} login-frame`}>
           <div className="login-screen">
+            <FullLogo />
             <div className="brand-row">
-              <div className="brand-mark"><Icon name="roof" size={24} /></div>
               <div>
                 <div className="brand-name">RooFlow</div>
                 <div className="brand-sub">Schadenberg Dakwerken</div>
@@ -3078,7 +3107,7 @@ function App() {
       <div className={`phone device-${deviceMode} ${isMobile ? 'has-tabbar' : ''}`}>
         {screen !== 'home' && deviceMode === 'ipad' && !isPlanningScreen && <IpadSidebar screen={screen} activeInspection={activeInspection} defects={defects} user={session} location={location} onLocationChange={setLooseLocation} onNavigate={(next) => next === 'home' ? goHome() : navigate(next)} />}
         <div className={screen !== 'home' && deviceMode === 'ipad' && !isPlanningScreen ? 'ipad-workspace' : 'screen-frame'}>
-          {screen !== 'home' && <Header onBack={goBack} onHome={goHome} onLogout={logout} onSettings={() => navigate('lists')} label={titleByScreen[screen] ?? ''} user={`${session.name} · ${session.role}`} />}
+          {screen !== 'home' && <Header onBack={goBack} onHome={goHome} onLogout={logout} onSettings={() => navigate('lists')} label={titleByScreen[screen] ?? ''} user={`${session.name} · ${session.role}`} logo={!(deviceMode === 'ipad' && !isPlanningScreen)} />}
           <div className="screen-slide" key={screen}>{content}</div>
         </div>
         {(!sync.online || sync.error) && (

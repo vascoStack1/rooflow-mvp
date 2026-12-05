@@ -2126,3 +2126,17 @@ a:hover { color: var(--accent); }
 .legacy-card { display: grid; gap: 10px; margin-top: 14px; padding: 16px; color: var(--text); background: var(--warning-soft); border: 1px solid var(--warning); border-radius: 12px; }
 .legacy-card strong { font-size: 17px; }
 .legacy-card span { font-size: 15px; line-height: 1.4; }
+
+/* ===== Schadenberg logo (brandbook: never distorted, only width OR height is set, no effects) ===== */
+.brand-logo { display: block; width: 180px; max-width: 100%; height: auto; margin: 0 0 4px; object-fit: contain; }
+.logo-chip { display: inline-grid; place-items: center; flex: none; padding: 6px; background: var(--surface); border-radius: 12px; }
+.logo-chip img { display: block; height: 32px; width: auto; object-fit: contain; }
+.logo-button { display: grid; place-items: center; min-width: 48px; min-height: 48px; padding: 0; background: transparent; border: 0; }
+.brand-row .logo-chip { margin-right: 10px; border: 1px solid var(--bg-soft); }
+.sidebar-brand > .logo-chip { width: auto; height: auto; margin: 0; background: var(--surface); border-radius: 12px; }
+.home-footer { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+.footer-logo-wrap { display: inline-grid; padding: 6px; background: var(--surface); border-radius: 12px; }
+.footer-logo { display: block; height: 32px; width: auto; object-fit: contain; }
+/* The logo files have a white background: screens that show the full logo are white too */
+.phone.login-frame { background: var(--surface); }
+.login-frame .login-screen { background: var(--surface); }
