@@ -31,5 +31,5 @@ npm run test:recognize   # test van merk- en materiaalherkenning
 
 - Alles wordt op de server opgeslagen en live gedeeld tussen ingelogde gebruikers. Foto's staan in de bucket `defect-photos` (`projectId/defectId.jpg`).
 - Zonder verbinding toont de app de laatste gegevens uit een lokale cache en zet wijzigingen in een wachtrij; die worden bij verbinding verstuurd.
-- Rollen: `user_metadata.role` = `kantoor` of `dakdekker` (geen rol = dakdekker). Voer na `schema.sql` ook `supabase/roles.sql` uit: alleen kantoor mag de lijsten wijzigen.
+- Rollen: `app_metadata.role` = `kantoor` of `dakdekker` (geen rol = dakdekker). `app_metadata` kan een gebruiker niet zelf wijzigen. Voer na `schema.sql` ook `supabase/roles.sql` uit (alleen kantoor mag de lijsten wijzigen) en zet rollen met `supabase/set-role.sql`. Een rol werkt pas na opnieuw inloggen. De naam komt uit `user_metadata.name`.
 - Had je eerder lokale gegevens (localStorage)? Dan verschijnt op het startscherm de knop **Lokale gegevens uploaden naar server**.

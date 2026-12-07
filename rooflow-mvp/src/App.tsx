@@ -312,10 +312,12 @@ type Session = { id: string; email: string; name: string; firstName: string; rol
 function toSession(user: User | null | undefined): Session | null {
   if (!user) return null
   const email = user.email ?? ''
-  const meta = (user.user_metadata ?? {}) as { name?: unknown; role?: unknown }
+  // The name is editable by the user (user_metadata); the role is not (app_metadata, only set with the service role)
+  const meta = (user.user_metadata ?? {}) as { name?: unknown }
+  const appMeta = (user.app_metadata ?? {}) as { role?: unknown }
   const metaName = typeof meta.name === 'string' ? meta.name.trim() : ''
   const name = metaName || email.split('@')[0] || 'Gebruiker'
-  const role = typeof meta.role === 'string' && meta.role.toLowerCase() === 'kantoor' ? 'Kantoor' : 'Dakdekker'
+  const role = typeof appMeta.role === 'string' && appMeta.role.toLowerCase() === 'kantoor' ? 'Kantoor' : 'Dakdekker'
   return { id: user.id, email, name, firstName: name.split(/\s+/)[0], role }
 }
 
