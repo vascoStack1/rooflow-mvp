@@ -121,7 +121,7 @@ type Row = Record<string, any> // eslint-disable-line @typescript-eslint/no-expl
 
 const projectRow = (p: Project): Row => ({
   id: p.id, name: p.name, client: p.client, address: p.address, city: p.city, contact: p.contact, phone: p.phone,
-  roof_type: p.roofType, area: p.area, notes: p.notes, completed: Boolean(p.completed), created_at: p.createdAt,
+  roof_type: p.roofType, area: p.area, notes: p.notes, completed: Boolean(p.completed), inspector_name: p.inspectorName ?? '', inspector_email: p.inspectorEmail ?? '', created_at: p.createdAt,
 })
 const sectionRow = (projectId: string, section: RoofSection, position: number): Row => ({ id: section.id, project_id: projectId, name: section.name, position })
 
@@ -129,7 +129,7 @@ function rowToProject(row: Row): Project {
   const sections = ([...(row.roof_sections ?? [])] as Row[]).sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
   return {
     id: row.id, name: row.name, client: row.client ?? '', address: row.address ?? '', city: row.city ?? '', contact: row.contact ?? '', phone: row.phone ?? '',
-    roofType: row.roof_type ?? '', area: row.area == null ? null : Number(row.area), notes: row.notes ?? '', completed: Boolean(row.completed), createdAt: row.created_at,
+    roofType: row.roof_type ?? '', area: row.area == null ? null : Number(row.area), notes: row.notes ?? '', completed: Boolean(row.completed), inspectorName: row.inspector_name ?? '', inspectorEmail: row.inspector_email ?? '', createdAt: row.created_at,
     roofSections: sections.map((section) => ({ id: section.id, name: section.name })),
   }
 }

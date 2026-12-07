@@ -1,0 +1,212 @@
+openapi: 3.0.3
+info:
+  title: RooFlow API voor Baudex
+  version: 1.0.0
+  description: |
+    Alleen-lezen API voor inspectiegegevens (projecten met dakvlakken en gebreken) van RooFlow, bedoeld voor Baudex (Active Collective).
+    Server-naar-server, alleen HTTPS en GET. Standaard alleen definitieve inspecties en gebreken; `include=all` voor alles.
+servers:
+  - url: https://{domein}/api/v1
+    variables:
+      domein:
+        default: example.vercel.app
+security:
+  - bearerAuth: []
+paths:
+  /inspections:
+    get:
+      summary: Lijst met inspecties
+      operationId: listInspections
+      parameters:
+        - { name: inspector, in: query, description: Deel van naam of e-mailadres van de inspecteur, schema: { type: string } }
+        - { name: date, in: query, description: Exacte datum, schema: { type: string, format: date } }
+        - { name: from, in: query, description: Begin van het datumbereik (inclusief), schema: { type: string, format: date } }
+        - { name: to, in: query, description: Einde van het datumbereik (inclusief), schema: { type: string, format: date } }
+        - { name: address, in: query, description: Deel van adres of plaats, schema: { type: string } }
+        - name: status
+          in: query
+          description: Eén of meer statussen, komma-gescheiden. Heft de standaard (alleen definitief) op.
+          schema: { type: string, example: "te_controleren,gecontroleerd" }
+        - { $ref: '#/components/parameters/include' }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200':
+          description: Lijst met inspecties
+          headers: { $ref: '#/components/headers/RateLimit' }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/InspectionSummary' } }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '405': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Error' }
+  /inspections/{id}:
+    get:
+      summary: Eén inspectie met dakvlakken en gebreken
+      operationId: getInspection
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/include' }
+      responses:
+        '200':
+          description: De inspectie
+          headers: { $ref: '#/components/headers/RateLimit' }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Inspection' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Error' }
+        '405': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: API-sleutel, in de header `Authorization Bearer <sleutel>`.
+  parameters:
+    include:
+      name: include
+      in: query
+      description: "`all` geeft ook niet-definitieve inspecties en gebreken. Zonder deze parameter alleen definitief."
+      schema: { type: string, enum: [all] }
+  headers:
+    RateLimit:
+      X-RateLimit-Limit: { description: Maximaal aantal verzoeken per minuut per sleutel, schema: { type: integer, example: 60 } }
+      X-RateLimit-Remaining: { description: Resterend aantal verzoeken in dit venster, schema: { type: integer } }
+      X-RateLimit-Reset: { description: Seconden tot het einde van het venster, schema: { type: integer } }
+  responses:
+    Error:
+      description: Fout
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Ontbrekende of ongeldige API-sleutel
+      headers:
+        WWW-Authenticate: { schema: { type: string, example: Bearer } }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    RateLimited:
+      description: Meer dan 60 verzoeken per minuut
+      headers:
+        Retry-After: { description: Seconden wachten, schema: { type: integer } }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum: [invalid_parameter, unauthorized, not_found, method_not_allowed, rate_limited, server_error]
+            message: { type: string }
+    Pagination:
+      type: object
+      required: [limit, offset, total]
+      properties:
+        limit: { type: integer }
+        offset: { type: integer }
+        total: { type: integer }
+    Inspector:
+      type: object
+      description: Gebruiker die het project heeft aangemaakt
+      properties:
+        naam: { type: string, nullable: true }
+        email: { type: string, nullable: true }
+    Status:
+      type: string
+      enum: [open, te_controleren, gecontroleerd, definitief]
+      description: >
+        Afgeleid van de gebreken: open (geen gebreken), te_controleren (minstens één te controleren), gecontroleerd
+        (niets te controleren, niet alles definitief), definitief (alles definitief).
+    InspectionSummary:
+      type: object
+      required: [id, projectnaam, inspecteur, datum, status, aantal_gebreken]
+      properties:
+        id: { type: string, format: uuid }
+        projectnaam: { type: string }
+        adres: { type: string, nullable: true }
+        plaats: { type: string, nullable: true }
+        opdrachtgever: { type: string, nullable: true }
+        inspecteur: { $ref: '#/components/schemas/Inspector' }
+        datum: { type: string, format: date, description: Datum van het eerste gebrek (anders eerste afspraak, anders aanmaakdatum) }
+        status: { $ref: '#/components/schemas/Status' }
+        aantal_gebreken: { type: integer, description: Aantal gebreken dat de API voor deze inspectie teruggeeft }
+    Inspection:
+      allOf:
+        - $ref: '#/components/schemas/InspectionSummary'
+        - type: object
+          properties:
+            contactpersoon: { type: string, nullable: true }
+            telefoon: { type: string, nullable: true }
+            daktype: { type: string, nullable: true }
+            oppervlakte_m2: { type: number, nullable: true }
+            notities: { type: string, nullable: true }
+            aangemaakt_op: { type: string, format: date-time }
+            bijgewerkt_op: { type: string, format: date-time }
+            dakvlakken:
+              type: array
+              items: { $ref: '#/components/schemas/RoofSection' }
+    RoofSection:
+      type: object
+      properties:
+        id: { type: string, nullable: true, description: Null voor gebreken zonder dakvlak-record }
+        naam: { type: string }
+        gebreken:
+          type: array
+          items: { $ref: '#/components/schemas/Defect' }
+    Measure:
+      type: object
+      required: [waarde, eenheid]
+      properties:
+        waarde: { type: number }
+        eenheid: { type: string, enum: [cm, m, m2] }
+    Measurements:
+      type: object
+      required: [type]
+      properties:
+        type: { type: string, enum: [lengte_x_breedte, oppervlakte, lengte, geen] }
+        lengte: { $ref: '#/components/schemas/Measure' }
+        breedte: { $ref: '#/components/schemas/Measure' }
+        oppervlakte: { $ref: '#/components/schemas/Measure' }
+    Defect:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        categorie:
+          type: string
+          description: Bijvoorbeeld Ballast, Dakvlak plat, Dakranden / opgaand werk, Doorvoeren, Loodslabben / loodvervanger
+        onderdeel: { type: string, nullable: true }
+        gebrek: { type: string, nullable: true }
+        actie: { type: string, nullable: true, enum: [Vervangen, Repareren, Reinigen, Controleren, Anders] }
+        afmetingen: { $ref: '#/components/schemas/Measurements' }
+        eigenschappen: { type: array, items: { type: string } }
+        materiaal: { type: string, nullable: true }
+        merk: { type: string, nullable: true }
+        aantal: { type: integer, minimum: 1 }
+        opmerking: { type: string, nullable: true }
+        status: { type: string, enum: [te_controleren, gecontroleerd, definitief] }
+        voorgesteld_type: { type: string, nullable: true, description: Gesproken gebrek dat nog niet in de lijsten staat }
+        foto_url: { type: string, format: uri, nullable: true, description: Tijdelijke (1 uur geldige) link naar de foto }
+        aangemaakt_op: { type: string, format: date-time }

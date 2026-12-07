@@ -1,0 +1,129 @@
+// Run with: npm run test:api
+// Tests the Baudex API handler (api/v1/[...path].ts) against an in-memory fake of the Supabase client.
+import handler, { handle } from '../api/v1/[...path].ts'
+
+process.env.BAUDEX_API_KEYS = 'test-key-one,test-key-two'
+const KEY = 'test-key-one'
+const P1 = '11111111-1111-4111-8111-111111111111' // definitief
+const P2 = '22222222-2222-4222-8222-222222222222' // te_controleren
+const P3 = '33333333-3333-4333-8333-333333333333' // open
+
+type Row = Record<string, any>
+const tables: Record<string, Row[]> = {
+  inspection_overview: [
+    { id: P1, name: 'VvE Damrak', client: 'Beheer BV', address: 'Damrak 1', city: 'Amsterdam', contact: 'A. Jansen', phone: '06', roof_type: 'EPDM', area: 120.5, notes: '', inspector_name: 'Jan de Vries', inspector_email: 'jan@x.nl', created_at: '2026-01-02T10:00:00Z', updated_at: '2026-01-03T10:00:00Z', defect_count: 2, definitief_count: 2, status: 'definitief', inspection_date: '2026-01-02' },
+    { id: P2, name: 'School De Linde', client: '', address: 'Lindelaan 3', city: 'Purmerend', inspector_name: 'Ellen de Groot', inspector_email: 'ellen@x.nl', created_at: '2026-02-02T10:00:00Z', updated_at: '2026-02-02T10:00:00Z', defect_count: 3, definitief_count: 1, status: 'te_controleren', inspection_date: '2026-02-02' },
+    { id: P3, name: 'Loods Noord', client: '', address: 'Buiksloterweg 8', city: 'Amsterdam', inspector_name: '', inspector_email: '', created_at: '2026-03-02T10:00:00Z', updated_at: '2026-03-02T10:00:00Z', defect_count: 0, definitief_count: 0, status: 'open', inspection_date: '2026-03-02' },
+  ],
+  roof_sections: [{ id: 's1', project_id: P1, name: 'Dakvlak A', position: 0 }, { id: 's2', project_id: P1, name: 'Dakvlak B', position: 1 }],
+  defects: [
+    { id: 'd1', project_id: P1, roof_section_id: 's1', roof_section_name: 'Dakvlak A', category: 'Doorvoeren', component: 'Lichtkoepels', defect: 'De lichtkoepel vertoont scheurvorming', action: 'Vervangen', size: 100, width: 80, unit: 'cm', tags: ['Driewandig', 'Helder'], material: '', brand: '', count: 1, note: 'Kozijn rot', status: 'Definitief', photo_path: `${P1}/d1.jpg`, suggested_type: '', created_at: '2026-01-02T11:00:00Z' },
+    { id: 'd2', project_id: P1, roof_section_id: null, roof_section_name: 'Dakvlak C', category: 'Dakvlak plat', component: 'Plooivorming', defect: 'Plooien', action: 'Repareren', size: 12, width: null, unit: 'm²', tags: [], material: 'SBS bitumen', brand: 'Icopal', count: 1, note: '', status: 'Definitief', photo_path: null, suggested_type: 'lekt', created_at: '2026-01-02T12:00:00Z' },
+    { id: 'd3', project_id: P2, roof_section_id: null, roof_section_name: 'Dakvlak 1', category: 'Ballast', component: 'Grind', defect: 'Vervuild', action: '', size: 0, width: null, unit: '', tags: [], material: '', brand: '', count: 1, note: '', status: 'Te controleren', photo_path: null, suggested_type: '', created_at: '2026-02-02T11:00:00Z' },
+  ],
+}
+
+// Minimal fake of the query builder the handler uses
+function fakeClient(): any {
+  const from = (table: string) => {
+    let rows = [...(tables[table] ?? [])]
+    let count = 0
+    const api: any = {
+      select: (_cols: string, opts?: any) => { api._count = opts?.count; return api },
+      eq: (col: string, v: any) => { rows = rows.filter((r) => r[col] === v); return api },
+      in: (col: string, v: any[]) => { rows = rows.filter((r) => v.includes(r[col])); return api },
+      gte: (col: string, v: any) => { rows = rows.filter((r) => r[col] >= v); return api },
+      lte: (col: string, v: any) => { rows = rows.filter((r) => r[col] <= v); return api },
+      or: (expr: string) => {
+        const parts = expr.split(',').map((p) => p.match(/^(\w+)\.ilike\.\*(.*)\*$/)!)
+        rows = rows.filter((r) => parts.some((m) => String(r[m[1]] ?? '').toLowerCase().includes(m[2].toLowerCase())))
+        return api
+      },
+      order: (col: string, o?: any) => { rows.sort((a, b) => (a[col] > b[col] ? 1 : a[col] < b[col] ? -1 : 0) * (o?.ascending === false ? -1 : 1)); return api },
+      range: (from: number, to: number) => { count = rows.length; rows = rows.slice(from, to + 1); return api },
+      maybeSingle: () => Promise.resolve({ data: rows[0] ?? null, error: null }),
+      then: (resolve: any) => resolve({ data: rows, error: null, count: api._count ? count || rows.length : null }),
+    }
+    return api
+  }
+  return {
+    from,
+    storage: { from: () => ({ createSignedUrls: async (paths: string[]) => ({ data: paths.map((path) => ({ path, signedUrl: `https://signed.example/${path}?token=abc` })), error: null }) }) },
+  }
+}
+
+async function call(path: string, opts: { key?: string | null; method?: string; header?: string } = {}) {
+  const headers: Record<string, string> = {}
+  const key = opts.key === undefined ? KEY : opts.key
+  if (opts.header) headers.authorization = opts.header
+  else if (key) headers.authorization = `Bearer ${key}`
+  const res: any = { statusCode: 0, headers: {} as Record<string, any>, body: '', setHeader(n: string, v: any) { this.headers[n.toLowerCase()] = v }, end(b?: string) { this.body = b ?? '' } }
+  await handle({ method: opts.method ?? 'GET', url: path, headers }, res, { client: fakeClient() })
+  return { status: res.statusCode, headers: res.headers, json: res.body ? JSON.parse(res.body) : null }
+}
+
+let failed = 0
+const check = (name: string, ok: boolean, detail?: unknown) => {
+  if (!ok) failed++
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : `: ${JSON.stringify(detail)}`}`)
+}
+
+// authentication
+check('default export is the handler', handler === handle, typeof handler)
+let r = await call('/api/v1/inspections', { key: null }); check('no key -> 401', r.status === 401 && r.json.error.code === 'unauthorized', r)
+r = await call('/api/v1/inspections', { key: 'wrong' }); check('wrong key -> 401', r.status === 401, r)
+r = await call('/api/v1/inspections', { header: 'Basic abc' }); check('non-bearer -> 401', r.status === 401, r)
+r = await call('/api/v1/inspections', { key: 'test-key-two' }); check('second key works', r.status === 200, r)
+r = await call('/api/v1/inspections', { method: 'POST' }); check('POST -> 405 + Allow', r.status === 405 && r.headers.allow === 'GET' && r.json.error.code === 'method_not_allowed', r)
+r = await call('/api/v1/inspections', { method: 'OPTIONS' }); check('OPTIONS -> 405, no CORS header', r.status === 405 && !r.headers['access-control-allow-origin'], r.headers)
+r = await call('/api/v1/other'); check('unknown endpoint -> 404', r.status === 404 && r.json.error.code === 'not_found', r)
+
+// list
+r = await call('/api/v1/inspections'); check('default list: only definitief', r.status === 200 && r.json.data.length === 1 && r.json.data[0].id === P1 && r.json.data[0].status === 'definitief', r.json)
+check('list item fields', JSON.stringify(Object.keys(r.json.data[0])) === JSON.stringify(['id', 'projectnaam', 'adres', 'plaats', 'opdrachtgever', 'inspecteur', 'datum', 'status', 'aantal_gebreken']) && r.json.data[0].inspecteur.naam === 'Jan de Vries' && r.json.data[0].aantal_gebreken === 2, r.json.data[0])
+check('rate limit headers', r.headers['x-ratelimit-limit'] === 60 && typeof r.headers['x-ratelimit-remaining'] === 'number', r.headers)
+check('no store / nosniff', r.headers['cache-control'] === 'no-store' && r.headers['x-content-type-options'] === 'nosniff', r.headers)
+r = await call('/api/v1/inspections?include=all'); check('include=all: 3 projects', r.json.data.length === 3 && r.json.pagination.total === 3, r.json.pagination)
+check('include=all counts all defects', r.json.data.find((d: any) => d.id === P2).aantal_gebreken === 3, r.json.data)
+r = await call('/api/v1/inspections?status=te_controleren'); check('status filter overrides default', r.json.data.length === 1 && r.json.data[0].id === P2, r.json)
+r = await call('/api/v1/inspections?include=all&inspector=ellen'); check('inspector filter (name or e-mail)', r.json.data.length === 1 && r.json.data[0].id === P2, r.json)
+r = await call('/api/v1/inspections?include=all&inspector=jan%40x.nl'); check('inspector by e-mail', r.json.data.length === 1 && r.json.data[0].id === P1, r.json)
+r = await call('/api/v1/inspections?include=all&address=amsterdam'); check('address filter (address or city)', r.json.data.length === 2, r.json)
+r = await call('/api/v1/inspections?include=all&date=2026-02-02'); check('date filter', r.json.data.length === 1 && r.json.data[0].id === P2, r.json)
+r = await call('/api/v1/inspections?include=all&from=2026-02-01&to=2026-03-31'); check('from/to filter', r.json.data.length === 2, r.json)
+r = await call('/api/v1/inspections?include=all&limit=1&offset=1'); check('pagination', r.json.data.length === 1 && r.json.pagination.limit === 1 && r.json.pagination.offset === 1 && r.json.pagination.total === 3, r.json.pagination)
+r = await call('/api/v1/inspections?limit=101'); check('limit > 100 -> 400', r.status === 400 && r.json.error.code === 'invalid_parameter', r.json)
+r = await call('/api/v1/inspections?date=31-01-2026'); check('bad date -> 400', r.status === 400, r.json)
+r = await call('/api/v1/inspections?date=2026-02-30'); check('impossible date -> 400', r.status === 400, r.json)
+r = await call('/api/v1/inspections?status=bogus'); check('bad status -> 400', r.status === 400, r.json)
+r = await call('/api/v1/inspections?include=nope'); check('bad include -> 400', r.status === 400, r.json)
+r = await call('/api/v1/inspections?include=all&inspector=%2C%28%29%2A'); check('filter syntax characters are harmless', r.status === 200, r.json)
+
+// detail
+r = await call(`/api/v1/inspections/${P1}`)
+const d = r.json?.data
+check('detail 200', r.status === 200 && d.id === P1 && d.projectnaam === 'VvE Damrak' && d.oppervlakte_m2 === 120.5, r.json)
+check('detail: roof sections (incl. one without a row)', d.dakvlakken.map((s: any) => s.naam).join() === 'Dakvlak A,Dakvlak B,Dakvlak C', d.dakvlakken.map((s: any) => s.naam))
+const lk = d.dakvlakken[0].gebreken[0]
+check('defect fields', lk.categorie === 'Doorvoeren' && lk.onderdeel === 'Lichtkoepels' && lk.actie === 'Vervangen' && lk.eigenschappen.join() === 'Driewandig,Helder' && lk.opmerking === 'Kozijn rot' && lk.status === 'definitief', lk)
+check('measures lengte x breedte', lk.afmetingen.type === 'lengte_x_breedte' && lk.afmetingen.lengte.eenheid === 'cm' && lk.afmetingen.breedte.waarde === 80, lk.afmetingen)
+const plooi = d.dakvlakken[2].gebreken[0]
+check('measures oppervlakte + material/brand + suggestion', plooi.afmetingen.type === 'oppervlakte' && plooi.afmetingen.oppervlakte.eenheid === 'm2' && plooi.materiaal === 'SBS bitumen' && plooi.merk === 'Icopal' && plooi.voorgesteld_type === 'lekt', plooi)
+check('signed photo url', lk.foto_url === `https://signed.example/${P1}/d1.jpg?token=abc` && plooi.foto_url === null, lk.foto_url)
+r = await call(`/api/v1/inspections/${P2}`); check('non-definitief detail -> 404 by default', r.status === 404 && r.json.error.code === 'not_found', r.json)
+r = await call(`/api/v1/inspections/${P2}?include=all`); check('include=all detail', r.status === 200 && r.json.data.dakvlakken[0].gebreken.length === 1 && r.json.data.dakvlakken[0].gebreken[0].afmetingen.type === 'geen', r.json)
+r = await call('/api/v1/inspections/not-a-uuid'); check('bad id -> 400', r.status === 400, r.json)
+r = await call('/api/v1/inspections/99999999-9999-4999-8999-999999999999'); check('unknown id -> 404', r.status === 404, r.json)
+
+// rate limit: 60 per minute per key (a fixed clock, so the window does not move)
+const now = () => 1_000_000
+let last: any
+for (let i = 0; i < 62; i++) {
+  const res: any = { statusCode: 0, headers: {}, setHeader(n: string, v: any) { this.headers[n.toLowerCase()] = v }, end(b?: string) { this.body = b } }
+  await handle({ method: 'GET', url: '/api/v1/inspections', headers: { authorization: 'Bearer test-key-two' } }, res, { client: fakeClient(), now })
+  last = res
+}
+check('61st request in a minute -> 429 + Retry-After', last.statusCode === 429 && JSON.parse(last.body).error.code === 'rate_limited' && Number(last.headers['retry-after']) > 0, last.body)
+
+console.log(failed ? `\n${failed} test(s) mislukt` : '\nAlle tests geslaagd')
+process.exit(failed ? 1 : 0)

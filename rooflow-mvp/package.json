@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "format": "oxfmt",
-    "test:recognize": "node scripts/test-recognize.ts"
+    "test:recognize": "node scripts/test-recognize.ts",
+    "test:api": "node scripts/test-api.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",

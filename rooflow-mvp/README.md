@@ -25,6 +25,7 @@ pnpm install
 pnpm dev                 # ontwikkelserver
 pnpm build               # productiebuild
 npm run test:recognize   # test van merk- en materiaalherkenning
+npm run test:api         # test van de Baudex-API
 ```
 
 ## Gegevens
@@ -33,3 +34,18 @@ npm run test:recognize   # test van merk- en materiaalherkenning
 - Zonder verbinding toont de app de laatste gegevens uit een lokale cache en zet wijzigingen in een wachtrij; die worden bij verbinding verstuurd.
 - Rollen: `app_metadata.role` = `kantoor` of `dakdekker` (geen rol = dakdekker). `app_metadata` kan een gebruiker niet zelf wijzigen. Voer na `schema.sql` ook `supabase/roles.sql` uit (alleen kantoor mag de lijsten wijzigen) en zet rollen met `supabase/set-role.sql`. Een rol werkt pas na opnieuw inloggen. De naam komt uit `user_metadata.name`.
 - Had je eerder lokale gegevens (localStorage)? Dan verschijnt op het startscherm de knop **Lokale gegevens uploaden naar server**.
+
+## API voor Baudex (Vercel)
+
+Read-only API in `api/v1/` (Vercel serverless functie), beschreven in [`docs/baudex-api.md`](docs/baudex-api.md) en [`openapi.yaml`](openapi.yaml).
+Voer eerst `supabase/api.sql` uit (inspecteur per project en de view `inspection_overview`), en wel **vóór** je de app deployt die de inspecteur opslaat.
+
+Extra omgevingsvariabelen in Vercel (Project Settings → Environment Variables, alleen voor de server, **zonder** `VITE_`-prefix):
+
+| Variabele | Waarde |
+| --- | --- |
+| `SUPABASE_URL` | Dezelfde project-URL als `VITE_SUPABASE_URL` |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Project Settings → API → `service_role` key (geheim, omzeilt RLS) |
+| `BAUDEX_API_KEYS` | Geldige API-sleutels, komma-gescheiden (bijv. `sleutel1,sleutel2`). Een nieuwe sleutel: `openssl rand -hex 32` |
+
+Test lokaal: `npm run test:api` (handler tegen een nagebootste Supabase-client).

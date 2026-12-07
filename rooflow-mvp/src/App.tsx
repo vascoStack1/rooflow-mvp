@@ -69,10 +69,13 @@ type Project = {
   area: number | null
   notes: string
   completed?: boolean
+  /** Who created the project (name and e-mail of the signed-in user); Baudex can filter on it */
+  inspectorName?: string
+  inspectorEmail?: string
   createdAt: string
 }
 
-type ProjectFields = Omit<Project, 'id' | 'createdAt' | 'roofSections' | 'completed'>
+type ProjectFields = Omit<Project, 'id' | 'createdAt' | 'roofSections' | 'completed' | 'inspectorName' | 'inspectorEmail'>
 
 type ProjectDraft = {
   name: string
@@ -2399,7 +2402,7 @@ function App() {
   }
 
   const saveProject = () => {
-    const project: Project = { id: newId(), ...draftToProjectFields(projectDraft), roofSections: [{ id: newId(), name: 'Dakvlak 1' }], createdAt: new Date().toISOString() }
+    const project: Project = { id: newId(), ...draftToProjectFields(projectDraft), roofSections: [{ id: newId(), name: 'Dakvlak 1' }], inspectorName: session?.name ?? '', inspectorEmail: session?.email ?? '', createdAt: new Date().toISOString() }
     setProjects((current) => [project, ...current])
     setProjectDraft(EMPTY_PROJECT_DRAFT)
     setTranscript('')
