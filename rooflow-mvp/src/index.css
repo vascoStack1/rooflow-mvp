@@ -2140,3 +2140,14 @@ a:hover { color: var(--accent); }
 /* The logo files have a white background: screens that show the full logo are white too */
 .phone.login-frame { background: var(--surface); }
 .login-frame .login-screen { background: var(--surface); }
+
+/* Roles */
+.role-badge { padding: 6px 12px; color: var(--primary); font-size: 13px; font-weight: 700; background: var(--bg-soft); border-radius: 12px; white-space: nowrap; margin-left: 8px; }
+@media (max-width: 767px) { .role-badge { margin-left: auto; } .role-badge + .logout-button { margin-left: 8px; } }
+.suggested-badge { display: inline-block; margin: 2px 0; padding: 2px 8px; color: var(--text); font-size: 12px; font-weight: 700; background: var(--warning); border-radius: 12px; }
+.unknown-type small { font-size: 14px; line-height: 1.4; }
+.suggestion-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--bg-soft); }
+.suggestion-row > span { flex: 1 1 200px; display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.suggestion-row small { color: var(--muted-text); font-size: 13px; }
+.suggestion-row button { min-height: 44px; padding: 0 14px; color: var(--primary); font-size: 14px; font-weight: 600; background: var(--bg-soft); border: 0; border-radius: 12px; }
+.suggestion-row button:disabled { opacity: .5; }

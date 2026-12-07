@@ -138,14 +138,14 @@ function defectRow(d: Defect, sectionId: string | null, photoPath: string | null
   return {
     id: d.id, project_id: d.projectId, roof_section_id: sectionId, roof_section_name: d.roofSection, project_name: d.projectName, location: d.location,
     category: d.category, component: d.component, defect: d.defect, action: d.action, size: d.size, width: d.width ?? null, unit: d.unit,
-    material: d.material, brand: d.brand, tags: d.tags ?? [], count: d.count, note: d.note, status: d.status, photo_path: photoPath, source: d.source, created_at: d.createdAt,
+    material: d.material, brand: d.brand, tags: d.tags ?? [], count: d.count, note: d.note, status: d.status, photo_path: photoPath, source: d.source, suggested_type: d.suggestedType ?? '', created_at: d.createdAt,
   }
 }
 const rowToDefect = (row: Row): Defect => ({
   id: row.id, projectId: row.project_id, projectName: row.project_name ?? '', location: row.location ?? { projectName: '', client: '', address: '', city: '' },
   roofSection: row.roof_section_name ?? '', category: row.category ?? '', component: row.component ?? '', defect: row.defect ?? '', action: row.action ?? '',
   size: Number(row.size ?? 0), width: row.width == null ? undefined : Number(row.width), unit: row.unit ?? '', material: row.material ?? '', brand: row.brand ?? '',
-  tags: row.tags ?? [], count: row.count ?? 1, note: row.note ?? '', status: row.status, photoPath: row.photo_path ?? undefined, source: row.source, createdAt: row.created_at,
+  tags: row.tags ?? [], count: row.count ?? 1, note: row.note ?? '', status: row.status, photoPath: row.photo_path ?? undefined, source: row.source, suggestedType: row.suggested_type || undefined, createdAt: row.created_at,
 })
 
 const appointmentRow = (a: Appointment): Row => ({ id: a.id, project_id: a.projectId, date: a.date, time: a.time })

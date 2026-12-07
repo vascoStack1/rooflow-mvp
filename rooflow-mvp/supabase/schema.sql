@@ -62,10 +62,14 @@ create table if not exists public.defects (
                     check (status in ('Te controleren', 'Gecontroleerd', 'Definitief')),
   photo_path        text,                                -- path in bucket "defect-photos": projectId/defectId.jpg
   source            text not null default 'vast' check (source in ('vast', 'spraak', 'foto')),
+  suggested_type    text not null default '',            -- defect type spoken by a roofer that is not in the lists yet
   created_at        timestamptz not null default now(),
   updated_at        timestamptz not null default now(),
   created_by        uuid references auth.users (id) default auth.uid()
 );
+-- For databases that were created before this column existed
+alter table public.defects add column if not exists suggested_type text not null default '';
+
 create index if not exists defects_project_idx on public.defects (project_id);
 create index if not exists defects_created_idx on public.defects (created_at desc);
 

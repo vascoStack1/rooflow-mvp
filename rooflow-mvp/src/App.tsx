@@ -14,6 +14,7 @@ type Screen =
   | 'project-check'
   | 'planning-method'
   | 'lists'
+  | 'projects'
   | 'd-inspection'
   | 'd-defect'
   | 'd-office'
@@ -267,6 +268,8 @@ type Defect = {
   /** Path in the storage bucket "defect-photos" */
   photoPath?: string
   source: 'vast' | 'spraak' | 'foto'
+  /** A defect type that was spoken but is not in the lists: proposed to the office */
+  suggestedType?: string
   createdAt: string
 }
 
@@ -284,9 +287,10 @@ type Draft = {
   tags: string[]
   count: string
   note: string
+  suggestedType: string
 }
 
-const EMPTY_DRAFT: Draft = { category: DEFAULT_CATEGORY, roofSection: '', component: '', defect: '', action: '', size: '', width: '', unit: '', material: '', brand: '', tags: [], count: '1', note: '' }
+const EMPTY_DRAFT: Draft = { suggestedType: '', category: DEFAULT_CATEGORY, roofSection: '', component: '', defect: '', action: '', size: '', width: '', unit: '', material: '', brand: '', tags: [], count: '1', note: '' }
 const AI_SUGGESTION: Draft = { ...EMPTY_DRAFT, category: 'Dakvlak plat', component: 'Craquelé', defect: 'De dakbedekking vertoont plaatselijk fijne scheurtjes in de toplaag', action: 'Repareren', size: '1,8', unit: 'm²', material: 'SBS bitumen' }
 const CUSTOM_DEFECTS_KEY = 'rooflow.customdefects.v1'
 const LOCATION_KEY = 'rooflow.location.v1'
@@ -882,7 +886,7 @@ function Header({
   onBack: () => void
   onHome: () => void
   onLogout: () => void
-  onSettings: () => void
+  onSettings?: () => void
   label: string
   user: string
   /** Logo mark as the home button (screens without the iPad sidebar, which has the logo itself) */
@@ -905,9 +909,11 @@ function Header({
             <Icon name="home" size={20} />
           </button>
         )}
-        <button className="icon-button" onClick={onSettings} aria-label="Lijsten beheren">
-          <Icon name="settings" size={20} />
-        </button>
+        {onSettings && (
+          <button className="icon-button" onClick={onSettings} aria-label="Lijsten beheren">
+            <Icon name="settings" size={20} />
+          </button>
+        )}
         <button className="icon-button" onClick={onLogout} aria-label="Uitloggen">
           <Icon name="logout" size={20} />
         </button>
@@ -1037,6 +1043,8 @@ type FieldCtx = {
   unknownType: string
   onAddUnknown: () => void
   onDismissUnknown: () => void
+  /** Only the office may add to the lists */
+  isOffice: boolean
   photo: string | null
   onPhoto: (file: File | null) => void
 }
@@ -1119,9 +1127,10 @@ function DefectPick({ draft, onChange, ctx }: PickProps) {
         <div className="unknown-type" role="alert">
           <strong>Onbekend type: ‘{ctx.unknownType}’</strong>
           <div className="unknown-actions">
-            <button type="button" onClick={ctx.onAddUnknown}>Toevoegen aan lijst</button>
+            {ctx.isOffice && <button type="button" onClick={ctx.onAddUnknown}>Toevoegen aan lijst</button>}
             <button type="button" onClick={ctx.onDismissUnknown}>Kies uit lijst</button>
           </div>
+          {!ctx.isOffice && <small>Je kunt het niet zelf aan de lijst toevoegen. Kies een gebrek uit de lijst: ‘{ctx.unknownType}’ gaat naar de opmerking en wordt als nieuw type voorgesteld aan kantoor.</small>}
         </div>
       )}
       {!draft.component ? (
@@ -1743,7 +1752,7 @@ function AliasListEditor({ items, usageOf, onChange, placeholder }: { items: Lis
   )
 }
 
-function ListsManager({ lists, defects, custom, onChange, onReset }: { lists: ListsData; defects: Defect[]; custom: boolean; onChange: (lists: ListsData) => void; onReset: () => void }) {
+function ListsManager({ lists, defects, custom, onChange, onReset, suggestions, onSuggestion }: { lists: ListsData; defects: Defect[]; custom: boolean; onChange: (lists: ListsData) => void; onReset: () => void; suggestions: { id: string; category: string; component: string; text: string }[]; onSuggestion: (suggestion: { category: string; component: string; text: string }, add: boolean) => void }) {
   const [tab, setTab] = useState<ListsTab>('gebreken')
   const [categoryName, setCategoryName] = useState(DEFAULT_CATEGORY)
   const [componentName, setComponentName] = useState('')
@@ -1778,6 +1787,19 @@ function ListsManager({ lists, defects, custom, onChange, onReset }: { lists: Li
           <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>{label}</button>
         ))}
       </div>
+
+      {tab === 'gebreken' && suggestions.length > 0 && (
+        <section className="detail-card suggestions">
+          <div className="detail-card-title">Nieuwe types voorgesteld door dakdekkers</div>
+          {[...new Map(suggestions.map((item) => [`${item.category}|${item.component}|${item.text}`, item])).values()].map((item) => (
+            <div className="suggestion-row" key={`${item.category}|${item.component}|${item.text}`}>
+              <span><strong>“{item.text}”</strong><small>{item.component ? `${item.category} › ${item.component}` : 'Onderdeel onbekend'}</small></span>
+              <button type="button" disabled={!item.component} onClick={() => onSuggestion(item, true)}>Toevoegen aan lijst</button>
+              <button type="button" onClick={() => onSuggestion(item, false)}>Negeren</button>
+            </div>
+          ))}
+        </section>
+      )}
 
       {tab === 'gebreken' && category && (
         <section className="detail-card">
@@ -1985,6 +2007,7 @@ function App() {
   const [authReady, setAuthReady] = useState(!supabaseConfigured)
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia(MOBILE_QUERY).matches)
   const deviceMode: ViewMode = isMobile ? 'phone' : deviceChoice
+  const isOffice = session?.role === 'Kantoor'
   const [history, setHistory] = useState<Screen[]>([])
   const [toast, setToast] = useState('')
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
@@ -2187,7 +2210,11 @@ function App() {
     setSeconds(0)
   }
 
-  const navigate = (next: Screen) => {
+  // Roofers have no office view and no list management
+  const allowed = (target: Screen): Screen => (isOffice ? target : target === 'd-office' ? 'd-inspection' : target === 'lists' ? 'home' : target)
+
+  const navigate = (requested: Screen) => {
+    const next = allowed(requested)
     const flowOf = (s: Screen) => (/^[def]-/.test(s) ? s[0] : 'x')
     const entry: Partial<Record<Screen, string>> = { 'd-defect': 'd', 'e-record': 'e', 'f-camera': 'f' }
     if (entry[next] && flowOf(screen) !== entry[next]) {
@@ -2222,11 +2249,34 @@ function App() {
     resetDraft()
   }
 
-  const goTab = (target: Screen) => {
+  const goTab = (requested: Screen) => {
+    const target = allowed(requested)
     if (target === 'd-defect') resetDraft()
     if (target !== 'd-defect') setActiveInspectionId(null)
     setHistory(['home'])
     setScreen(target)
+  }
+
+  useEffect(() => {
+    if (!isOffice && session && (screen === 'lists' || screen === 'd-office')) setScreen(screen === 'lists' ? 'home' : 'd-inspection')
+  }, [screen, isOffice, session])
+
+  // Defect types that roofers proposed (spoken, not in the lists): the office can add them later
+  const suggestions = defects.filter((defect) => defect.suggestedType).map((defect) => ({ id: defect.id, category: defect.category, component: defect.component, text: defect.suggestedType as string }))
+  const resolveSuggestion = (suggestion: { category: string; component: string; text: string }, add: boolean) => {
+    if (!isOffice) return
+    if (add && suggestion.component) {
+      const label = suggestion.text.charAt(0).toUpperCase() + suggestion.text.slice(1)
+      if (!defectOptions(suggestion.category, suggestion.component).some((option) => option.toLowerCase() === label.toLowerCase())) {
+        changeLists({
+          ...lists,
+          categories: lists.categories.map((category) =>
+            category.name !== suggestion.category ? category : { ...category, onderdelen: category.onderdelen.map((item) => (item.label === suggestion.component ? { ...item, gebreken: [...item.gebreken, label] } : item)) },
+          ),
+        })
+      }
+    }
+    setDefects((current) => current.map((defect) => (defect.suggestedType === suggestion.text && defect.category === suggestion.category && defect.component === suggestion.component ? { ...defect, suggestedType: undefined } : defect)))
   }
 
   const finish = (message: string) => {
@@ -2279,6 +2329,7 @@ function App() {
   }
 
   const changeLists = (next: ListsData) => {
+    if (!isOffice) return
     applyLists(next)
     setLists(next)
     setListsCustom(true)
@@ -2286,6 +2337,7 @@ function App() {
   }
 
   const resetLists = () => {
+    if (!isOffice) return
     void db.deleteLists()
     const next = defaultLists()
     applyLists(next)
@@ -2315,7 +2367,8 @@ function App() {
 
   // "Kies uit lijst": the word is not thrown away, it goes to the note.
   const dismissUnknownType = () => {
-    setDraft((current) => ({ ...current, note: [current.note, `Genoemd gebrek: ${unknownType}`].filter(Boolean).join('. ') }))
+    // Roofers cannot change the lists: the word is marked as a proposal for the office
+    setDraft((current) => ({ ...current, suggestedType: isOffice ? current.suggestedType : unknownType, note: [current.note, `Genoemd gebrek: ${unknownType}`].filter(Boolean).join('. ') }))
     setUnknownType('')
   }
 
@@ -2328,7 +2381,7 @@ function App() {
     }
   }
 
-  const fieldCtx: FieldCtx = { sections: sectionNames, unknownType, onAddUnknown: addUnknownType, onDismissUnknown: dismissUnknownType, photo: draftPhoto, onPhoto: attachPhoto }
+  const fieldCtx: FieldCtx = { sections: sectionNames, unknownType, onAddUnknown: addUnknownType, onDismissUnknown: dismissUnknownType, isOffice, photo: draftPhoto, onPhoto: attachPhoto }
 
   const updateProject = (id: string, fields: ProjectFields) =>
     setProjects((current) => current.map((project) => (project.id === id ? { ...project, ...fields, name: fields.name || project.name } : project)))
@@ -2528,6 +2581,7 @@ function App() {
       count: Math.max(1, parseInt(draft.count, 10) || 1),
       note: draft.note.trim(),
       status: 'Te controleren',
+      suggestedType: draft.suggestedType || undefined,
       photo: draftPhoto ?? undefined,
       source,
       createdAt: new Date().toISOString(),
@@ -2574,6 +2628,7 @@ function App() {
   const titleByScreen: Partial<Record<Screen, string>> = {
     planning: 'Agenda',
     lists: 'Lijsten beheren',
+    projects: 'Mijn projecten',
     'project-detail': 'Project',
     'project-new': 'Nieuw project',
     'project-check': 'Controle project',
@@ -2617,7 +2672,8 @@ function App() {
             <div className="brand-sub">Schadenberg Dakwerken</div>
           </div>
           <DeviceToggle value={deviceMode} onChange={setDeviceMode} />
-          <button className="icon-button settings-button" onClick={() => navigate('lists')} aria-label="Lijsten beheren"><Icon name="settings" size={20} /></button>
+          <span className="role-badge">{session?.role}</span>
+          {isOffice && <button className="icon-button settings-button" onClick={() => navigate('lists')} aria-label="Lijsten beheren"><Icon name="settings" size={20} /></button>}
           <button className="icon-button logout-button" onClick={logout} aria-label="Uitloggen"><Icon name="logout" size={20} /></button>
         </div>
         <div className="home-heading">
@@ -2645,14 +2701,24 @@ function App() {
           </div>
           <Icon name="chevron" size={18} />
         </button>
-        <button className="today-card" onClick={() => { setActiveInspectionId(null); navigate('d-office') }}>
-          <div className="today-icon"><Icon name="list" size={22} /></div>
+        <button className="today-card" onClick={() => { setActiveInspectionId(null); navigate('projects') }}>
+          <div className="today-icon"><Icon name="roof" size={22} /></div>
           <div>
-            <div className="small-label">Kantoorweergave</div>
-            <div className="today-title">{defects.length} {defects.length === 1 ? 'gebrek' : 'gebreken'} opgeslagen</div>
+            <div className="small-label">{isOffice ? 'Projecten' : 'Mijn projecten'}</div>
+            <div className="today-title">{projects.length} {projects.length === 1 ? 'project' : 'projecten'}</div>
           </div>
           <Icon name="chevron" size={18} />
         </button>
+        {isOffice && (
+          <button className="today-card" onClick={() => { setActiveInspectionId(null); navigate('d-office') }}>
+            <div className="today-icon"><Icon name="list" size={22} /></div>
+            <div>
+              <div className="small-label">Kantoorweergave</div>
+              <div className="today-title">{defects.length} {defects.length === 1 ? 'gebrek' : 'gebreken'} opgeslagen</div>
+            </div>
+            <Icon name="chevron" size={18} />
+          </button>
+        )}
         {legacy && (
           <div className="legacy-card">
             <strong>Lokale gegevens gevonden</strong>
@@ -2716,11 +2782,35 @@ function App() {
         <Button variant="secondary" onClick={startProjectVoice}>Opnieuw inspreken</Button>
       </div>
     )
+  } else if (screen === 'lists' && !isOffice) {
+    content = <div className="screen-content"><SectionTitle title="Geen toegang" intro="Lijsten beheren is alleen voor kantoor." /></div>
+  } else if (screen === 'd-office' && !isOffice) {
+    content = <div className="screen-content"><SectionTitle title="Geen toegang" intro="De kantoorweergave is alleen voor kantoor." /></div>
+  } else if (screen === 'projects') {
+    content = (
+      <div className="screen-content">
+        <SectionTitle eyebrow="Projecten" title={isOffice ? 'Projecten' : 'Mijn projecten'} intro={`${projects.length} ${projects.length === 1 ? 'project' : 'projecten'}`} />
+        <button className="action-button primary agenda-new" onClick={newProject}>+ Nieuw project</button>
+        {projects.length === 0 && <div className="office-empty">Nog geen projecten. Maak er een met “+ Nieuw project”.</div>}
+        <div className="project-list">
+          {projects.map((project) => (
+            <button key={project.id} className="project-card" onClick={() => openProject(project.id)}>
+              <div>
+                <strong>{project.name}</strong>
+                <small>{[project.client, [project.address, project.city].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || 'Geen adres'}</small>
+                <span>{[project.roofType, project.area != null ? `${String(project.area).replace('.', ',')} m²` : ''].filter(Boolean).join(' · ')}</span>
+              </div>
+              <Icon name="chevron" size={17} />
+            </button>
+          ))}
+        </div>
+      </div>
+    )
   } else if (screen === 'lists') {
     content = (
       <div className="screen-content lists-screen">
         <SectionTitle eyebrow="Instellingen" title="Lijsten beheren" intro="Pas de keuzelijsten aan. Ze worden gebruikt in de formulieren en bij spraakherkenning." />
-        <ListsManager lists={lists} defects={defects} custom={listsCustom} onChange={changeLists} onReset={resetLists} />
+        <ListsManager lists={lists} defects={defects} custom={listsCustom} onChange={changeLists} onReset={resetLists} suggestions={suggestions} onSuggestion={resolveSuggestion} />
         <Footer />
       </div>
     )
@@ -2758,6 +2848,7 @@ function App() {
           <div><strong>Gebrek toevoegen</strong><small>Registreer een nieuwe waarneming</small></div>
           <Icon name="chevron" size={19} />
         </button>
+        {activeInspection && !completedInspections.includes(activeInspection.id) && <Button variant="secondary" onClick={() => finish('Inspectie afgerond')}>Inspectie afronden</Button>}
       </div>
     )
   } else if (screen === 'd-defect') {
@@ -2797,7 +2888,7 @@ function App() {
                   <div className="office-table-row" key={defect.id}>
                     {thumb(defect)}
                     <span>{defect.component || '—'}</span>
-                    <span>{defect.defect}{defect.note && <small className="office-note">{defect.note}</small>}</span>
+                    <span>{defect.defect}{defect.suggestedType && <small className="suggested-badge">Nieuw type voorgesteld: {defect.suggestedType}</small>}{defect.note && <small className="office-note">{defect.note}</small>}</span>
                     <span>{defect.action || '—'}</span>
                     <span>{fmtSize(defect)}</span>
                     <span>{defectProps(defect) || '—'}</span>
@@ -2816,7 +2907,7 @@ function App() {
                 {group.items.map((defect, index) => (
                   <div className="office-row" key={defect.id}>
                     {defect.photo || defect.photoPath ? thumb(defect) : <div className="office-index">{String(group.items.length - index).padStart(2, '0')}</div>}
-                    <div className="office-copy"><small>{defect.component ? defect.category : ''}</small><strong>{defectTitle(defect)}</strong><span>{[defect.component ? defect.defect : '', defect.action, fmtSize(defect), defectProps(defect)].filter((part) => part && part !== '—').join(' · ')}</span></div>
+                    <div className="office-copy">{defect.suggestedType && <small className="suggested-badge">Nieuw type voorgesteld: {defect.suggestedType}</small>}<small>{defect.component ? defect.category : ''}</small><strong>{defectTitle(defect)}</strong><span>{[defect.component ? defect.defect : '', defect.action, fmtSize(defect), defectProps(defect)].filter((part) => part && part !== '—').join(' · ')}</span></div>
                     <button className={`status-button ${statusClass(defect.status)}`} onClick={() => cycleStatus(defect.id)}>{defect.status}</button>
                   </div>
                 ))}
@@ -3097,9 +3188,11 @@ function App() {
   }
 
   const tabs: { label: string; icon: IconName; target: Screen; active: boolean }[] = [
-    { label: 'Planning', icon: 'building', target: 'planning', active: isPlanningScreen },
+    { label: 'Planning', icon: 'building', target: 'planning', active: isOffice ? isPlanningScreen : /^planning/.test(screen) },
     { label: 'Nieuw gebrek', icon: 'plus', target: 'd-defect', active: !isPlanningScreen && /^[def]-/.test(screen) && screen !== 'd-office' },
-    { label: 'Kantoor', icon: 'list', target: 'd-office', active: screen === 'd-office' },
+    isOffice
+      ? { label: 'Kantoor', icon: 'list', target: 'd-office', active: screen === 'd-office' }
+      : { label: 'Projecten', icon: 'list', target: 'projects', active: /^project/.test(screen) },
   ]
 
   return (
@@ -3107,7 +3200,7 @@ function App() {
       <div className={`phone device-${deviceMode} ${isMobile ? 'has-tabbar' : ''}`}>
         {screen !== 'home' && deviceMode === 'ipad' && !isPlanningScreen && <IpadSidebar screen={screen} activeInspection={activeInspection} defects={defects} user={session} location={location} onLocationChange={setLooseLocation} onNavigate={(next) => next === 'home' ? goHome() : navigate(next)} />}
         <div className={screen !== 'home' && deviceMode === 'ipad' && !isPlanningScreen ? 'ipad-workspace' : 'screen-frame'}>
-          {screen !== 'home' && <Header onBack={goBack} onHome={goHome} onLogout={logout} onSettings={() => navigate('lists')} label={titleByScreen[screen] ?? ''} user={`${session.name} · ${session.role}`} logo={!(deviceMode === 'ipad' && !isPlanningScreen)} />}
+          {screen !== 'home' && <Header onBack={goBack} onHome={goHome} onLogout={logout} onSettings={isOffice ? () => navigate('lists') : undefined} label={titleByScreen[screen] ?? ''} user={`${session.name} · ${session.role}`} logo={!(deviceMode === 'ipad' && !isPlanningScreen)} />}
           <div className="screen-slide" key={screen}>{content}</div>
         </div>
         {(!sync.online || sync.error) && (
