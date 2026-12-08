@@ -200,5 +200,5 @@ bij meerdere server-instanties kan de limiet per instantie gelden.
 ## Waar staan de gegevens?
 
 De gegevens staan in **Supabase** (PostgreSQL), foto's in een privé storage-bucket (`defect-photos`) in dezelfde Supabase-omgeving.
-Regio: **[nog in te vullen, bijvoorbeeld West EU (Frankfurt)]**. De API leest via een server-side sleutel; die sleutel komt nooit
+Regio: **AWS eu-central-1 (Frankfurt, Duitsland)**. De app en de API draaien op **Vercel**. De API leest via een server-side sleutel; die sleutel komt nooit
 in de app of in een browser. Foto's zijn niet openbaar: alleen de tijdelijke `foto_url` geeft toegang.

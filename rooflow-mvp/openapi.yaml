@@ -5,6 +5,8 @@ info:
   description: |
     Alleen-lezen API voor inspectiegegevens (projecten met dakvlakken en gebreken) van RooFlow, bedoeld voor Baudex (Active Collective).
     Server-naar-server, alleen HTTPS en GET. Standaard alleen definitieve inspecties en gebreken; `include=all` voor alles.
+
+    Gegevensopslag: Supabase (PostgreSQL en storage), AWS eu-central-1 (Frankfurt, Duitsland). Hosting van app en API: Vercel.
 servers:
   - url: https://{domein}/api/v1
     variables:
