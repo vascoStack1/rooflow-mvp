@@ -213,6 +213,8 @@ if (typeof window !== 'undefined') {
 }
 
 export const clearError = () => setStatus({ error: '' })
+/** Shows a message in the error bar (also for errors that do not come from the queue, such as a photo that cannot be read) */
+export const reportError = (message: string) => setStatus({ error: message })
 
 // ---------------------------------------------------------------------------------------------
 // Reading

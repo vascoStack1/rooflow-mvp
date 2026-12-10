@@ -15,6 +15,7 @@ type Screen =
   | 'planning-method'
   | 'lists'
   | 'projects'
+  | 'start-pick'
   | 'd-inspection'
   | 'd-defect'
   | 'd-office'
@@ -1245,16 +1246,35 @@ function PropertiesField({ draft, onChange }: Omit<PickProps, 'ctx'>) {
   )
 }
 
+/** The only way a photo is taken: a visible label around the file input (no programmatic click, which phones block). */
+function PhotoCapture({ onFile, className, label, children }: { onFile: (file: File) => void; className: string; label?: string; children: ReactNode }) {
+  return (
+    <label className={className} aria-label={label}>
+      <input
+        className="sr-only"
+        type="file"
+        accept="image/*"
+        capture="environment"
+        onChange={(event) => {
+          const file = event.target.files?.[0]
+          event.target.value = ''
+          if (file) onFile(file)
+        }}
+      />
+      {children}
+    </label>
+  )
+}
+
 function PhotoField({ ctx }: { ctx: FieldCtx }) {
   return (
     <div className="choice-section">
       <div className="choice-title"><Icon name="camera" size={19} /> Foto</div>
       {ctx.photo && <img className="photo-preview" src={ctx.photo} alt="Foto van het gebrek" />}
       <div className="photo-actions">
-        <label className="photo-pick">
-          <input className="sr-only" type="file" accept="image/*" capture="environment" onChange={(event) => { ctx.onPhoto(event.target.files?.[0] ?? null); event.target.value = '' }} />
+        <PhotoCapture className="photo-pick" onFile={ctx.onPhoto}>
           <Icon name="camera" size={18} /> {ctx.photo ? 'Andere foto' : 'Foto maken'}
-        </label>
+        </PhotoCapture>
         {ctx.photo && <button type="button" className="photo-remove" onClick={() => ctx.onPhoto(null)}>Verwijderen</button>}
       </div>
     </div>
@@ -2033,6 +2053,9 @@ function App() {
   const [lists, setLists] = useState<ListsData>(() => LISTS)
   const [listsCustom, setListsCustom] = useState(false)
   const [recognized, setRecognized] = useState<Recognition[]>([])
+  // Start of an inspection from the home screen: which flow, which project, which roof section
+  const [pick, setPick] = useState<{ target: Screen; projectId: string | null; section: string } | null>(null)
+  const [startTarget, setStartTarget] = useState<Screen | null>(null)
   const [unknownType, setUnknownType] = useState('')
   const [looseLocation, setLooseLocation] = useState<LocationFields>(() => loadObject<LocationFields>(LOCATION_KEY, EMPTY_LOCATION))
   const [activeInspectionId, setActiveInspectionId] = useState<string | null>(null)
@@ -2218,10 +2241,38 @@ function App() {
   // Roofers have no office view and no list management
   const allowed = (target: Screen): Screen => (isOffice ? target : target === 'd-office' ? 'd-inspection' : target === 'lists' ? 'home' : target)
 
+  const openPicker = (target: Screen, resetHistory = false) => {
+    setPick({ target, projectId: null, section: '' })
+    setHistory((current) => (resetHistory ? ['home'] : [...current, screen]))
+    setScreen('start-pick')
+  }
+
+  // Start a defect flow for a known project and roof section (the draft starts with that roof section)
+  const beginFlow = (target: Screen, projectId: string, section: string) => {
+    setActiveInspectionId(projectId)
+    setUnknownType('')
+    setRecognized([])
+    setDraft({ ...EMPTY_DRAFT, roofSection: section })
+    setDraftPhoto(null)
+    setTranscript('')
+    setSpeechNote('')
+    setSeconds(0)
+    setVoiceMode('defect')
+    setPick(null)
+    setStartTarget(null)
+    setHistory((current) => [...current.filter((item) => !/^(start-pick|project-new|project-check|e-)/.test(item)), 'home'])
+    setScreen(target)
+  }
+
   const navigate = (requested: Screen) => {
     const next = allowed(requested)
     const flowOf = (s: Screen) => (/^[def]-/.test(s) ? s[0] : 'x')
     const entry: Partial<Record<Screen, string>> = { 'd-defect': 'd', 'e-record': 'e', 'f-camera': 'f' }
+    // Photo, voice and fixed fields always belong to a project and a roof section: choose them first
+    if (entry[next] && flowOf(screen) !== entry[next] && !activeInspectionId) {
+      openPicker(next)
+      return
+    }
     if (entry[next] && flowOf(screen) !== entry[next]) {
       resetDraft()
       if (next === 'e-record') setVoiceMode('defect')
@@ -2256,6 +2307,10 @@ function App() {
 
   const goTab = (requested: Screen) => {
     const target = allowed(requested)
+    if (target === 'd-defect' && !activeInspectionId) {
+      openPicker('d-defect', true)
+      return
+    }
     if (target === 'd-defect') resetDraft()
     if (target !== 'd-defect') setActiveInspectionId(null)
     setHistory(['home'])
@@ -2377,13 +2432,20 @@ function App() {
     setUnknownType('')
   }
 
+  // Reading and shrinking a photo: used by the camera screen and by the form, errors show in the error bar
+  const readPhoto = async (file: File): Promise<string | null> => {
+    try {
+      return await resizeImage(file, 800)
+    } catch {
+      db.reportError('Foto kon niet worden gelezen. Controleer of de app toegang heeft tot de camera of fotos en probeer opnieuw.')
+      return null
+    }
+  }
+
   const attachPhoto = async (file: File | null) => {
     if (!file) return setDraftPhoto(null)
-    try {
-      setDraftPhoto(await resizeImage(file, 800))
-    } catch {
-      showToast('Foto laden mislukt, probeer opnieuw')
-    }
+    const photo = await readPhoto(file)
+    if (photo) setDraftPhoto(photo)
   }
 
   const fieldCtx: FieldCtx = { sections: sectionNames, unknownType, onAddUnknown: addUnknownType, onDismissUnknown: dismissUnknownType, isOffice, photo: draftPhoto, onPhoto: attachPhoto }
@@ -2392,6 +2454,7 @@ function App() {
     setProjects((current) => current.map((project) => (project.id === id ? { ...project, ...fields, name: fields.name || project.name } : project)))
 
   const newProject = () => {
+    setStartTarget(null)
     setProjectDraft(EMPTY_PROJECT_DRAFT)
     navigate('project-new')
   }
@@ -2407,6 +2470,11 @@ function App() {
     setProjectDraft(EMPTY_PROJECT_DRAFT)
     setTranscript('')
     setSelectedProjectId(project.id)
+    if (startTarget) {
+      showToast('Project opgeslagen')
+      beginFlow(startTarget, project.id, project.roofSections[0].name)
+      return
+    }
     setHistory((current) => current.filter((item) => !/^(project-new|project-check|e-)/.test(item)))
     setScreen('project-detail')
     showToast('Project opgeslagen')
@@ -2547,19 +2615,13 @@ function App() {
     if (screen !== 'e-record' && isRecordingRef.current) cancelRecording()
   }, [screen])
 
-  const onPhotoChosen = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file) return
-    try {
-      const photo = await resizeImage(file, 800)
-      setDraftPhoto(photo)
-      setDraft({ ...AI_SUGGESTION, tags: [], roofSection: defaultSection() })
-      setUnknownType('')
-      navigate('f-loading')
-    } catch {
-      showToast('Foto laden mislukt, probeer opnieuw')
-    }
+  const onPhotoChosen = async (file: File) => {
+    const photo = await readPhoto(file)
+    if (!photo) return
+    setDraftPhoto(photo)
+    setDraft((current) => ({ ...AI_SUGGESTION, tags: [], roofSection: current.roofSection || defaultSection() }))
+    setUnknownType('')
+    navigate('f-loading')
   }
 
   const draftKind = draft.component ? afmetingOf(draft.category, draft.component) : 'oppervlakte'
@@ -2634,6 +2696,7 @@ function App() {
     planning: 'Agenda',
     lists: 'Lijsten beheren',
     projects: 'Mijn projecten',
+    'start-pick': 'Project kiezen',
     'project-detail': 'Project',
     'project-new': 'Nieuw project',
     'project-check': 'Controle project',
@@ -2664,7 +2727,7 @@ function App() {
 
   if (screen === 'home') {
     const tiles: { title: string; sub: string; icon: IconName; target: Screen; tone: string }[] = [
-      { title: 'Vaste velden', sub: 'Snel registreren', icon: 'list', target: deviceMode === 'ipad' ? 'd-defect' : 'd-inspection', tone: 'd-green' },
+      { title: 'Vaste velden', sub: 'Snel registreren', icon: 'list', target: 'd-defect', tone: 'd-green' },
       { title: 'Spraak', sub: 'Vertel wat je ziet', icon: 'mic', target: 'e-record', tone: 'e-petrol' },
       { title: 'Foto', sub: 'Camera + suggestie', icon: 'camera', target: 'f-camera', tone: 'f-yellow' },
     ]
@@ -2817,6 +2880,44 @@ function App() {
         <SectionTitle eyebrow="Instellingen" title="Lijsten beheren" intro="Pas de keuzelijsten aan. Ze worden gebruikt in de formulieren en bij spraakherkenning." />
         <ListsManager lists={lists} defects={defects} custom={listsCustom} onChange={changeLists} onReset={resetLists} suggestions={suggestions} onSuggestion={resolveSuggestion} />
         <Footer />
+      </div>
+    )
+  } else if (screen === 'start-pick') {
+    const target = pick?.target ?? 'f-camera'
+    const flowLabel = target === 'f-camera' ? 'Foto' : target === 'e-record' ? 'Spraak' : 'Vaste velden'
+    const chosen = projects.find((project) => project.id === pick?.projectId)
+    const recent = [...projects].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    content = (
+      <div className="screen-content">
+        <SectionTitle eyebrow={`${flowLabel} · stap ${chosen ? 2 : 1} van 2`} title={chosen ? 'Kies het dakvlak' : 'Kies een project'} intro={chosen ? chosen.name : 'Bij welk project hoort dit gebrek? Meest recente bovenaan.'} />
+        {!chosen ? (
+          <>
+            <button className="action-button primary agenda-new" onClick={() => { setProjectDraft(EMPTY_PROJECT_DRAFT); setStartTarget(target); navigate('project-new') }}>+ Nieuw project</button>
+            {recent.length === 0 && <div className="office-empty">Nog geen projecten. Maak er een met “+ Nieuw project”.</div>}
+            <div className="project-list">
+              {recent.map((project) => (
+                <button key={project.id} className="project-card" onClick={() => setPick({ target, projectId: project.id, section: project.roofSections.length === 1 ? project.roofSections[0].name : '' })}>
+                  <div>
+                    <strong>{project.name}</strong>
+                    <small>{[project.client, [project.address, project.city].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || 'Geen adres'}</small>
+                  </div>
+                  <Icon name="chevron" size={17} />
+                </button>
+              ))}
+            </div>
+          </>
+        ) : (
+          <>
+            <ChipGroup options={chosen.roofSections.map((section) => section.name)} value={pick?.section ?? ''} onChange={(section) => setPick((current) => (current ? { ...current, section } : current))} />
+            <Button variant="secondary" onClick={() => {
+              const name = `Dakvlak ${chosen.roofSections.length + 1}`
+              updateSections(chosen.id, [...chosen.roofSections, { id: newId(), name }])
+              setPick((current) => (current ? { ...current, section: name } : current))
+            }}>+ Dakvlak toevoegen</Button>
+            <Button disabled={!pick?.section} onClick={() => beginFlow(target, chosen.id, pick?.section ?? '')}>Verder naar {flowLabel.toLowerCase()}</Button>
+            <Button variant="secondary" onClick={() => setPick((current) => (current ? { ...current, projectId: null, section: '' } : current))}>Ander project</Button>
+          </>
+        )}
       </div>
     )
   } else if (screen === 'planning-method') {
@@ -3058,16 +3159,20 @@ function App() {
     const camera = (
       <div className="camera-screen">
         <img src={PHOTO} alt="Voorbeeld van een scheur in een buitenmuur" />
-        {activeInspection && <div className="camera-location"><Icon name="pin" size={14} /> {activeInspection.name}</div>}
+        {activeInspection && <div className="camera-location"><Icon name="pin" size={14} /> {activeInspection.name}{draft.roofSection ? ` · ${draft.roofSection}` : ''}</div>}
         <div className="camera-guide"><span /><span /><span /><span /></div>
         <div className="camera-hint">Tik op de sluiter om de camera te openen</div>
         <div className="camera-controls single">
-          <label className="shutter" aria-label="Maak foto">
-            <input className="sr-only" type="file" accept="image/*" capture="environment" onChange={onPhotoChosen} />
+          <PhotoCapture className="shutter" label="Maak foto" onFile={onPhotoChosen}>
             <span />
-          </label>
+          </PhotoCapture>
         </div>
       </div>
+    )
+    const captureButton = (
+      <PhotoCapture className="action-button primary capture-button" onFile={onPhotoChosen}>
+        <Icon name="camera" size={20} /> Foto maken
+      </PhotoCapture>
     )
     content = deviceMode === 'ipad' ? (
       <div className="photo-ipad">
@@ -3075,9 +3180,15 @@ function App() {
         <div className="ipad-ai-panel">
           <SectionTitle eyebrow={activeInspection ? `${activeInspection.name} · Foto` : 'Foto'} title="Maak een foto" intro="Zorg dat het gebrek scherp en volledig in beeld staat." />
           <div className="ai-waiting"><span><Icon name="sparkles" size={28} /></span><strong>Klaar voor foto</strong><p>Na de foto verschijnt hier een AI-suggestie (voorbeeld) die je zelf bevestigt of aanpast.</p></div>
+          {captureButton}
         </div>
       </div>
-    ) : camera
+    ) : (
+      <div className="camera-phone">
+        {camera}
+        <div className="camera-phone-action">{captureButton}</div>
+      </div>
+    )
   } else if (screen === 'f-result') {
     const resultDetails = <>
       <SectionTitle eyebrow={activeInspection ? `${activeInspection.name} · Foto` : 'Foto'} title="AI-suggestie" intro="Dit is een voorbeeldwaarde. Bevestig of pas hem aan." />
@@ -3116,7 +3227,7 @@ function App() {
     )
   }
 
-  const isPlanningScreen = /^(planning|project|lists)/.test(screen) || (voiceMode === 'project' && screen.startsWith('e-'))
+  const isPlanningScreen = /^(planning|project|lists|start)/.test(screen) || (voiceMode === 'project' && screen.startsWith('e-'))
 
   if (!supabaseConfigured) {
     return (
@@ -3193,8 +3304,8 @@ function App() {
   }
 
   const tabs: { label: string; icon: IconName; target: Screen; active: boolean }[] = [
-    { label: 'Planning', icon: 'building', target: 'planning', active: isOffice ? isPlanningScreen : /^planning/.test(screen) },
-    { label: 'Nieuw gebrek', icon: 'plus', target: 'd-defect', active: !isPlanningScreen && /^[def]-/.test(screen) && screen !== 'd-office' },
+    { label: 'Planning', icon: 'building', target: 'planning', active: isOffice ? isPlanningScreen && screen !== 'start-pick' : /^planning/.test(screen) },
+    { label: 'Nieuw gebrek', icon: 'plus', target: 'd-defect', active: screen === 'start-pick' || (!isPlanningScreen && /^[def]-/.test(screen) && screen !== 'd-office') },
     isOffice
       ? { label: 'Kantoor', icon: 'list', target: 'd-office', active: screen === 'd-office' }
       : { label: 'Projecten', icon: 'list', target: 'projects', active: /^project/.test(screen) },
@@ -3209,9 +3320,9 @@ function App() {
           <div className="screen-slide" key={screen}>{content}</div>
         </div>
         {(!sync.online || sync.error) && (
-          <div className={`sync-banner ${sync.online ? 'is-error' : ''}`} role="status">
-            <span>{!sync.online ? `Offline – wijzigingen worden later opgeslagen${sync.pending ? ` (${sync.pending} wachtend)` : ''}` : sync.error}</span>
-            {sync.online && <button type="button" onClick={db.clearError}>OK</button>}
+          <div className={`sync-banner ${sync.error ? 'is-error' : ''}`} role="alert">
+            <span>{sync.error || `Offline – wijzigingen worden later opgeslagen${sync.pending ? ` (${sync.pending} wachtend)` : ''}`}</span>
+            {sync.error && <button type="button" onClick={db.clearError}>OK</button>}
           </div>
         )}
         {isMobile && (
