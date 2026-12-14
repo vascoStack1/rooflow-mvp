@@ -2615,10 +2615,13 @@ function App() {
     if (screen !== 'e-record' && isRecordingRef.current) cancelRecording()
   }, [screen])
 
+  // Taking (or retaking) a photo only shows the preview; "Gebruik foto" continues with the suggestion
   const onPhotoChosen = async (file: File) => {
     const photo = await readPhoto(file)
-    if (!photo) return
-    setDraftPhoto(photo)
+    if (photo) setDraftPhoto(photo)
+  }
+
+  const useCapturedPhoto = () => {
     setDraft((current) => ({ ...AI_SUGGESTION, tags: [], roofSection: current.roofSection || defaultSection() }))
     setUnknownType('')
     navigate('f-loading')
@@ -3158,21 +3161,24 @@ function App() {
   } else if (screen === 'f-camera') {
     const camera = (
       <div className="camera-screen">
-        <img src={PHOTO} alt="Voorbeeld van een scheur in een buitenmuur" />
+        <img src={draftPhoto ?? PHOTO} alt={draftPhoto ? 'Jouw foto van het gebrek' : 'Voorbeeld van een scheur in een buitenmuur'} />
         {activeInspection && <div className="camera-location"><Icon name="pin" size={14} /> {activeInspection.name}{draft.roofSection ? ` · ${draft.roofSection}` : ''}</div>}
-        <div className="camera-guide"><span /><span /><span /><span /></div>
-        <div className="camera-hint">Tik op de sluiter om de camera te openen</div>
-        <div className="camera-controls single">
-          <PhotoCapture className="shutter" label="Maak foto" onFile={onPhotoChosen}>
-            <span />
-          </PhotoCapture>
-        </div>
+        {!draftPhoto && <div className="camera-guide"><span /><span /><span /><span /></div>}
       </div>
     )
-    const captureButton = (
-      <PhotoCapture className="action-button primary capture-button" onFile={onPhotoChosen}>
-        <Icon name="camera" size={20} /> Foto maken
-      </PhotoCapture>
+    // One clear action: "Foto maken"; after a photo: retake or use it
+    const captureButton = draftPhoto ? (
+      <div className="camera-actions">
+        <PhotoCapture className="action-button secondary capture-button" onFile={onPhotoChosen}>Opnieuw</PhotoCapture>
+        <Button onClick={useCapturedPhoto} icon="check">Gebruik foto</Button>
+      </div>
+    ) : (
+      <>
+        <p className="camera-help">Tik op Foto maken om de camera te openen</p>
+        <PhotoCapture className="action-button primary capture-button" onFile={onPhotoChosen}>
+          <Icon name="camera" size={20} /> Foto maken
+        </PhotoCapture>
+      </>
     )
     content = deviceMode === 'ipad' ? (
       <div className="photo-ipad">

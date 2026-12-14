@@ -2158,3 +2158,10 @@ a:hover { color: var(--accent); }
 .camera-phone .camera-screen { flex: 1 1 auto; min-height: 0; }
 .camera-phone-action { flex: none; padding: 12px 16px; padding-bottom: calc(12px + 61px); background: var(--bg); }
 .ipad-ai-panel .capture-button { margin-top: 16px; }
+
+/* Camera screen: dark help text above the button, no shutter ring, retake / use */
+.camera-guide span { border-color: var(--primary); }
+.camera-help { margin: 0 0 10px; color: var(--muted-text); font-size: 15px; text-align: center; }
+.camera-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.camera-actions .action-button { margin-top: 0; }
+.camera-screen > img { background: var(--bg-soft); }
