@@ -707,30 +707,59 @@ function parseProjectSpeech(text: string): ProjectDraft {
   return out
 }
 
-function resizeImage(file: File, maxWidth = 800): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file)
-    const img = new Image()
-    img.onload = () => {
-      const scale = Math.min(1, maxWidth / img.width)
-      const canvas = document.createElement('canvas')
-      canvas.width = Math.round(img.width * scale)
-      canvas.height = Math.round(img.height * scale)
-      const ctx = canvas.getContext('2d')
-      if (!ctx) {
-        URL.revokeObjectURL(url)
-        reject(new Error('canvas'))
-        return
+/**
+ * Shrinks a photo to at most `maxSize` pixels (longest side) and returns a JPEG data URL (quality 0.8, also for HEIC sources).
+ * createImageBitmap applies the EXIF orientation and decodes large iPhone photos without a huge <img>; the <img> + canvas path
+ * is the fallback. The canvas is only as big as the result, which stays far below the iOS canvas limits.
+ */
+async function shrinkPhoto(file: File, maxSize = 1600): Promise<string> {
+  const draw = (source: CanvasImageSource, width: number, height: number) => {
+    if (!width || !height) throw new Error('afbeelding heeft geen afmetingen')
+    const scale = Math.min(1, maxSize / Math.max(width, height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(width * scale))
+    canvas.height = Math.max(1, Math.round(height * scale))
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('canvas niet beschikbaar')
+    context.drawImage(source, 0, 0, canvas.width, canvas.height)
+    const url = canvas.toDataURL('image/jpeg', 0.8)
+    canvas.width = 0 // free the memory right away (iOS keeps canvases around)
+    canvas.height = 0
+    if (!url.startsWith('data:image/jpeg')) throw new Error('canvas kon geen JPEG maken')
+    return url
+  }
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
+      try {
+        return draw(bitmap, bitmap.width, bitmap.height)
+      } finally {
+        bitmap.close()
       }
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
-      URL.revokeObjectURL(url)
-      resolve(canvas.toDataURL('image/jpeg', 0.8))
+    } catch {
+      // Older Safari: fall back to <img> + canvas below
     }
-    img.onerror = () => {
-      URL.revokeObjectURL(url)
-      reject(new Error('image'))
-    }
-    img.src = url
+  }
+  const objectUrl = URL.createObjectURL(file)
+  try {
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const element = new Image()
+      element.onload = () => resolve(element)
+      element.onerror = () => reject(new Error('afbeelding kon niet worden geladen'))
+      element.src = objectUrl
+    })
+    return draw(image, image.naturalWidth, image.naturalHeight)
+  } finally {
+    URL.revokeObjectURL(objectUrl)
+  }
+}
+
+function fileToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(reader.error ?? new Error('bestand kon niet worden gelezen'))
+    reader.readAsDataURL(file)
   })
 }
 
@@ -2064,6 +2093,11 @@ function App() {
   const [safety, setSafety] = useState<Record<string, boolean>>({ Helm: false, Harnas: false, Ladder: false })
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT)
   const [draftPhoto, setDraftPhoto] = useState<string | null>(null)
+  // Camera preview: shown straight from the file (object URL), independent of the shrinking
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [previewFailed, setPreviewFailed] = useState(false)
+  const [photoBusy, setPhotoBusy] = useState(false)
+  const [photoInfo, setPhotoInfo] = useState('')
   const [transcript, setTranscript] = useState('')
   const [speechNote, setSpeechNote] = useState('')
   const [recording, setRecording] = useState(false)
@@ -2233,6 +2267,8 @@ function App() {
     setRecognized([])
     setDraft({ ...EMPTY_DRAFT, roofSection: defaultSection() })
     setDraftPhoto(null)
+    setPreviewUrl(null)
+    setPreviewFailed(false)
     setTranscript('')
     setSpeechNote('')
     setSeconds(0)
@@ -2254,6 +2290,8 @@ function App() {
     setRecognized([])
     setDraft({ ...EMPTY_DRAFT, roofSection: section })
     setDraftPhoto(null)
+    setPreviewUrl(null)
+    setPreviewFailed(false)
     setTranscript('')
     setSpeechNote('')
     setSeconds(0)
@@ -2434,11 +2472,18 @@ function App() {
 
   // Reading and shrinking a photo: used by the camera screen and by the form, errors show in the error bar
   const readPhoto = async (file: File): Promise<string | null> => {
+    const info = `type=${file.type || 'onbekend'}, ${Math.round(file.size / 1024)} kB`
     try {
-      return await resizeImage(file, 800)
-    } catch {
-      db.reportError('Foto kon niet worden gelezen. Controleer of de app toegang heeft tot de camera of fotos en probeer opnieuw.')
-      return null
+      return await shrinkPhoto(file, 1600)
+    } catch (error) {
+      // Shrinking failed: keep the original file (it is uploaded as it is) and say why
+      db.reportError(`Foto verkleinen mislukt (${error instanceof Error ? error.message : String(error)}), ${info}. Het originele bestand wordt gebruikt.`)
+      try {
+        return await fileToDataUrl(file)
+      } catch (second) {
+        db.reportError(`Foto kon niet worden gelezen (${second instanceof Error ? second.message : String(second)}), ${info}.`)
+        return null
+      }
     }
   }
 
@@ -2615,11 +2660,26 @@ function App() {
     if (screen !== 'e-record' && isRecordingRef.current) cancelRecording()
   }, [screen])
 
-  // Taking (or retaking) a photo only shows the preview; "Gebruik foto" continues with the suggestion
+  // Taking (or retaking) a photo: the preview shows straight from the file, the shrinking happens afterwards
   const onPhotoChosen = async (file: File) => {
+    setPhotoInfo(`type=${file.type || 'onbekend'}, ${Math.round(file.size / 1024)} kB`)
+    setPreviewFailed(false)
+    setPreviewUrl(URL.createObjectURL(file)) // the previous URL is revoked by the effect below
+    setDraftPhoto(null)
+    setPhotoBusy(true)
     const photo = await readPhoto(file)
+    setPhotoBusy(false)
     if (photo) setDraftPhoto(photo)
   }
+
+  useEffect(() => {
+    if (!previewUrl) return
+    return () => URL.revokeObjectURL(previewUrl)
+  }, [previewUrl])
+
+  useEffect(() => {
+    if (screen !== 'f-camera') setPreviewUrl(null)
+  }, [screen])
 
   const useCapturedPhoto = () => {
     setDraft((current) => ({ ...AI_SUGGESTION, tags: [], roofSection: current.roofSection || defaultSection() }))
@@ -3159,18 +3219,28 @@ function App() {
       </div>
     )
   } else if (screen === 'f-camera') {
+    const showing = previewUrl ?? draftPhoto
     const camera = (
       <div className="camera-screen">
-        <img src={draftPhoto ?? PHOTO} alt={draftPhoto ? 'Jouw foto van het gebrek' : 'Voorbeeld van een scheur in een buitenmuur'} />
+        {previewFailed ? (
+          <div className="camera-failed" role="alert">De foto kan niet worden getoond. De reden staat in de rode balk bovenin.</div>
+        ) : (
+          <img
+            src={showing ?? PHOTO}
+            alt={showing ? 'Jouw foto van het gebrek' : 'Voorbeeld van een scheur in een buitenmuur'}
+            onLoad={previewUrl ? (event) => db.reportError(`Foto (tijdelijke melding): ${photoInfo}, preview geladen (${event.currentTarget.naturalWidth}×${event.currentTarget.naturalHeight}).`) : undefined}
+            onError={previewUrl ? () => { setPreviewFailed(true); db.reportError(`Foto (tijdelijke melding): ${photoInfo}, preview kon niet worden geladen (onerror).`) } : undefined}
+          />
+        )}
         {activeInspection && <div className="camera-location"><Icon name="pin" size={14} /> {activeInspection.name}{draft.roofSection ? ` · ${draft.roofSection}` : ''}</div>}
-        {!draftPhoto && <div className="camera-guide"><span /><span /><span /><span /></div>}
+        {!showing && <div className="camera-guide"><span /><span /><span /><span /></div>}
       </div>
     )
     // One clear action: "Foto maken"; after a photo: retake or use it
-    const captureButton = draftPhoto ? (
+    const captureButton = showing ? (
       <div className="camera-actions">
         <PhotoCapture className="action-button secondary capture-button" onFile={onPhotoChosen}>Opnieuw</PhotoCapture>
-        <Button onClick={useCapturedPhoto} icon="check">Gebruik foto</Button>
+        <Button onClick={useCapturedPhoto} icon="check" disabled={photoBusy || !draftPhoto}>{photoBusy ? 'Verkleinen…' : 'Gebruik foto'}</Button>
       </div>
     ) : (
       <>

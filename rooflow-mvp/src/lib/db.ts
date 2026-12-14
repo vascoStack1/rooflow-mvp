@@ -165,7 +165,8 @@ async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
 async function run(op: Op) {
   if (!supabase) throw new Error('Supabase is niet geconfigureerd')
   if (op.kind === 'photo') {
-    const { error } = await supabase.storage.from(PHOTO_BUCKET).upload(op.path, await dataUrlToBlob(op.dataUrl), { contentType: 'image/jpeg', upsert: true })
+    const blob = await dataUrlToBlob(op.dataUrl)
+    const { error } = await supabase.storage.from(PHOTO_BUCKET).upload(op.path, blob, { contentType: blob.type || 'image/jpeg', upsert: true })
     if (error) throw error
   } else if (op.kind === 'upsert') {
     const { error } = await supabase.from(op.table).upsert(op.rows, { onConflict: 'id' })
@@ -478,7 +479,8 @@ export async function uploadLegacy(bundle: LegacyBundle): Promise<{ projects: nu
   let photoPath = defect.photoPath ?? cache.defects.find((item) => item.id === defect.id)?.photoPath ?? null
     if (defect.photo) {
       photoPath = `${projectId ?? 'loose'}/${id}.jpg`
-      const { error } = await supabase.storage.from(PHOTO_BUCKET).upload(photoPath, await dataUrlToBlob(defect.photo), { contentType: 'image/jpeg', upsert: true })
+      const blob = await dataUrlToBlob(defect.photo)
+      const { error } = await supabase.storage.from(PHOTO_BUCKET).upload(photoPath, blob, { contentType: blob.type || 'image/jpeg', upsert: true })
       check(error)
     }
     const section = projects.find((project) => project.id === projectId)?.roofSections.find((item) => item.name === defect.roofSection)
