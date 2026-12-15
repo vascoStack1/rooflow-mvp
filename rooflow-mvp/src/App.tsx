@@ -3161,13 +3161,13 @@ function App() {
                 <div className="office-group-head"><strong>{group.project}</strong><span>{group.section}</span><small>{group.items.length}</small></div>
                 {group.items.map((defect, index) => (
                   <div className="office-row" key={defect.id}>
-                    {thumb(defect)}
-                    <span className="oc-c">{defect.component || '—'}</span>
-                    <span className="oc-d">{defect.defect}{defect.suggestedType && <small className="suggested-badge">Nieuw type: {defect.suggestedType}</small>}</span>
-                    <span className="oc-a">{defect.action || '—'}</span>
-                    <span className="oc-m">{fmtSize(defect)}</span>
-                    <span className="oc-n">{defect.count}</span>
-                    <button className={`status-button ${statusClass(defect.status)}`} onClick={() => cycleStatus(defect.id)}>{defect.status}</button>
+                    <div className="or-top">
+                      {thumb(defect)}
+                      <strong className="or-comp">{defect.component || '—'}</strong>
+                      <button className={`status-button ${statusClass(defect.status)}`} onClick={() => cycleStatus(defect.id)}>{defect.status}</button>
+                    </div>
+                    <div className="or-defect">{defect.defect}{defect.suggestedType && <small className="suggested-badge">Nieuw type voorgesteld: {defect.suggestedType}</small>}</div>
+                    <div className="or-meta">{[defect.action, fmtSize(defect), defect.count ? `${defect.count}×` : '', defectProps(defect)].filter((part) => part && part !== '—').join(' · ')}</div>
                     {defect.note && <div className="office-note-line">{defect.note}</div>}
                   </div>
                 ))}

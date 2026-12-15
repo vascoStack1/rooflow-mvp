@@ -2177,8 +2177,12 @@ a:hover { color: var(--accent); }
 /* Kantoorweergave: één regel per gebrek, opmerking eronder */
 .office-note-line { grid-column: 1 / -1; color: var(--muted-text); font-size: 12px; font-weight: 400; line-height: 1.4; white-space: normal; overflow-wrap: anywhere; }
 .office-table-row { row-gap: 4px; }
-.office-row { grid-template-columns: 40px minmax(0,1fr) minmax(0,1.2fr) minmax(0,.9fr) auto auto auto; gap: 6px; align-items: center; font-size: 11px; }
-.office-row > span { min-width: 0; overflow-wrap: anywhere; line-height: 1.25; }
-.office-row .office-thumb { width: 36px; height: 36px; border-radius: 8px; }
-.office-row .status-button { max-width: 78px; font-size: 10px; padding: 4px 6px; }
+.office-row { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 12px 11px; font-size: 14px; word-break: normal; overflow-wrap: break-word; hyphens: none; }
+.office-row .or-top { display: flex; align-items: center; gap: 10px; }
+.office-row .or-comp { flex: 1; min-width: 0; font-weight: 700; color: var(--text, inherit); }
+.office-row .office-thumb { width: 48px; height: 48px; border-radius: 10px; flex: none; }
+.office-row .status-button { flex: none; width: auto; max-width: none; white-space: nowrap; font-size: 12px; padding: 6px 10px; }
+.office-row .or-defect { font-size: 14px; }
+.office-row .or-meta { font-size: 12px; color: var(--muted-text); }
+.office-row .office-note-line { font-size: 12px; }
 .office-row .suggested-badge { display: block; }
