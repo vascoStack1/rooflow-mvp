@@ -2173,3 +2173,12 @@ a:hover { color: var(--accent); }
 .camera-failed { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; color: var(--text); font-size: 16px; text-align: center; background: var(--bg-soft); }
 .camera-phone .camera-screen { flex: none; width: 100%; height: auto; aspect-ratio: 3 / 4; max-height: 60vh; min-height: 220px; }
 .camera-phone .camera-location { top: 12px; }
+
+/* Kantoorweergave: één regel per gebrek, opmerking eronder */
+.office-note-line { grid-column: 1 / -1; color: var(--muted-text); font-size: 12px; font-weight: 400; line-height: 1.4; white-space: normal; overflow-wrap: anywhere; }
+.office-table-row { row-gap: 4px; }
+.office-row { grid-template-columns: 40px minmax(0,1fr) minmax(0,1.2fr) minmax(0,.9fr) auto auto auto; gap: 6px; align-items: center; font-size: 11px; }
+.office-row > span { min-width: 0; overflow-wrap: anywhere; line-height: 1.25; }
+.office-row .office-thumb { width: 36px; height: 36px; border-radius: 8px; }
+.office-row .status-button { max-width: 78px; font-size: 10px; padding: 4px 6px; }
+.office-row .suggested-badge { display: block; }

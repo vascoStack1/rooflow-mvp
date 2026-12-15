@@ -3142,12 +3142,13 @@ function App() {
                   <div className="office-table-row" key={defect.id}>
                     {thumb(defect)}
                     <span>{defect.component || '—'}</span>
-                    <span>{defect.defect}{defect.suggestedType && <small className="suggested-badge">Nieuw type voorgesteld: {defect.suggestedType}</small>}{defect.note && <small className="office-note">{defect.note}</small>}</span>
+                    <span>{defect.defect}{defect.suggestedType && <small className="suggested-badge">Nieuw type voorgesteld: {defect.suggestedType}</small>}</span>
                     <span>{defect.action || '—'}</span>
                     <span>{fmtSize(defect)}</span>
                     <span>{defectProps(defect) || '—'}</span>
                     <span>{defect.count}</span>
                     <button className={`status-button ${statusClass(defect.status)}`} onClick={() => cycleStatus(defect.id)}>{defect.status}</button>
+                    {defect.note && <div className="office-note-line">{defect.note}</div>}
                   </div>
                 ))}
               </div>
@@ -3160,9 +3161,14 @@ function App() {
                 <div className="office-group-head"><strong>{group.project}</strong><span>{group.section}</span><small>{group.items.length}</small></div>
                 {group.items.map((defect, index) => (
                   <div className="office-row" key={defect.id}>
-                    {defect.photo || defect.photoPath ? thumb(defect) : <div className="office-index">{String(group.items.length - index).padStart(2, '0')}</div>}
-                    <div className="office-copy">{defect.suggestedType && <small className="suggested-badge">Nieuw type voorgesteld: {defect.suggestedType}</small>}<small>{defect.component ? defect.category : ''}</small><strong>{defectTitle(defect)}</strong><span>{[defect.component ? defect.defect : '', defect.action, fmtSize(defect), defectProps(defect)].filter((part) => part && part !== '—').join(' · ')}</span></div>
+                    {thumb(defect)}
+                    <span className="oc-c">{defect.component || '—'}</span>
+                    <span className="oc-d">{defect.defect}{defect.suggestedType && <small className="suggested-badge">Nieuw type: {defect.suggestedType}</small>}</span>
+                    <span className="oc-a">{defect.action || '—'}</span>
+                    <span className="oc-m">{fmtSize(defect)}</span>
+                    <span className="oc-n">{defect.count}</span>
                     <button className={`status-button ${statusClass(defect.status)}`} onClick={() => cycleStatus(defect.id)}>{defect.status}</button>
+                    {defect.note && <div className="office-note-line">{defect.note}</div>}
                   </div>
                 ))}
               </div>
