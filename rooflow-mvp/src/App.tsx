@@ -3,7 +3,8 @@ import type { User } from '@supabase/supabase-js'
 import { supabase, supabaseConfigured } from './lib/supabase'
 import gebrekenData from './data/gebreken.json'
 import * as db from './lib/db'
-import { compactText, recognizeItem, type ListItem } from './lib/recognize'
+import { compactText, type ListItem } from './lib/recognize'
+import { parseSpeechMulti, NUM_WORDS, NUM_WORD_PATTERN, type Recognition, ACTIONS, CATEGORIES, EMPTY_DRAFT, LISTS, MATERIAL_ITEMS, BRAND_ITEMS, DEFAULT_CATEGORY, applyLists, afmetingOf, categoryOf, componentOf, defaultLists, fmtNum, parseSpeech, unitForKind, type Afmeting, type CategoryData, type ComponentData, type Draft, type ListCategory, type ListsData, type ParsedSpeech } from './lib/speech'
 import { addDays, deleteAppointment, getAppointments, isoWeekNumber, parseISODate, saveAppointment, startOfWeek, toISODate, type Appointment } from './agendaService'
 
 type Screen =
@@ -152,31 +153,9 @@ const STATUS_ORDER: DefectStatus[] = ['Te controleren', 'Gecontroleerd', 'Defini
 type LocationFields = { projectName: string; client: string; address: string; city: string }
 const EMPTY_LOCATION: LocationFields = { projectName: '', client: '', address: '', city: '' }
 
-type Afmeting = 'lxb' | 'oppervlakte' | 'lengte' | 'geen'
 
-// Lists: defaults from src/data/gebreken.json (copied from "Standaard gebreken Dakheboud.xlsx"), changes are stored
-// in localStorage ("Lijsten beheren") and replace the defaults until "Terug naar standaard".
-type ComponentData = { name: string; label: string; afmeting: Afmeting; eigenschappen: string[]; gebreken: string[] }
-type CategoryData = { id: string; name: string; materials: string[]; brands: string[]; onderdelen: ComponentData[] }
-type ListCategory = { name: string; materialAndBrand: boolean; onderdelen: ComponentData[] }
-type ListsData = { actions: string[]; materials: ListItem[]; brands: ListItem[]; categories: ListCategory[] }
 const LISTS_KEY = 'rooflow.lists.v1'
 
-function defaultLists(): ListsData {
-  const data = gebrekenData as unknown as {
-    acties: string[]
-    materialen: { name: string; aliassen: string[] }[]
-    merken: { name: string; aliassen: string[] }[]
-    categories: { name: string; materiaalEnMerk: boolean; onderdelen: ComponentData[] }[]
-  }
-  const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value))
-  return {
-    actions: [...data.acties],
-    materials: data.materialen.map((item) => ({ name: item.name, aliases: [...item.aliassen] })),
-    brands: data.merken.map((item) => ({ name: item.name, aliases: [...item.aliassen] })),
-    categories: data.categories.map((category) => ({ name: category.name, materialAndBrand: category.materiaalEnMerk, onderdelen: copy(category.onderdelen) })),
-  }
-}
 
 // Lists from before the data moved to Supabase (only read for the one-time upload)
 function readLegacyLists(): ListsData | null {
@@ -215,33 +194,6 @@ function readLegacyBundle(): db.LegacyBundle | null {
   return { projects, defects, appointments, completed, lists }
 }
 
-let LISTS: ListsData = defaultLists()
-let CATEGORIES: CategoryData[] = []
-let ACTIONS: string[] = []
-let MATERIAL_ITEMS: ListItem[] = []
-let BRAND_ITEMS: ListItem[] = []
-
-// Makes the lists the active ones for every form and for the speech parser
-function applyLists(lists: ListsData) {
-  LISTS = lists
-  MATERIAL_ITEMS = lists.materials
-  BRAND_ITEMS = lists.brands
-  ACTIONS = lists.actions
-  CATEGORIES = lists.categories.map((category) => ({
-    id: category.name,
-    name: category.name,
-    materials: category.materialAndBrand ? lists.materials.map((item) => item.name) : [],
-    brands: category.materialAndBrand ? lists.brands.map((item) => item.name) : [],
-    onderdelen: category.onderdelen,
-  }))
-  rebuildSpeechIndex()
-}
-
-const DEFAULT_CATEGORY = 'Dakvlak plat'
-const categoryOf = (name: string) => CATEGORIES.find((category) => category.name === name) ?? CATEGORIES[0]
-const componentOf = (category: string, name: string) => categoryOf(category).onderdelen.find((item) => item.label === name || item.name === name)
-const afmetingOf = (category: string, component: string): Afmeting => componentOf(category, component)?.afmeting ?? 'oppervlakte'
-const unitForKind = (kind: Afmeting) => (kind === 'lxb' ? 'cm' : kind === 'lengte' ? 'm¹' : kind === 'oppervlakte' ? 'm²' : '')
 
 type Defect = {
   id: string
@@ -277,24 +229,6 @@ type Defect = {
   createdAt: string
 }
 
-type Draft = {
-  category: string
-  roofSection: string
-  component: string
-  defect: string
-  action: string
-  size: string
-  width: string
-  unit: string
-  material: string
-  brand: string
-  tags: string[]
-  count: string
-  note: string
-  suggestedType: string
-}
-
-const EMPTY_DRAFT: Draft = { suggestedType: '', category: DEFAULT_CATEGORY, roofSection: '', component: '', defect: '', action: '', size: '', width: '', unit: '', material: '', brand: '', tags: [], count: '1', note: '' }
 const AI_SUGGESTION: Draft = { ...EMPTY_DRAFT, category: 'Dakvlak plat', component: 'Craquelé', defect: 'De dakbedekking vertoont plaatselijk fijne scheurtjes in de toplaag', action: 'Repareren', size: '1,8', unit: 'm²', material: 'SBS bitumen' }
 const CUSTOM_DEFECTS_KEY = 'rooflow.customdefects.v1'
 const LOCATION_KEY = 'rooflow.location.v1'
@@ -414,7 +348,6 @@ const parseNum = (value: string) => {
   const n = Number(value.replace(',', '.'))
   return Number.isFinite(n) ? n : 0
 }
-const fmtNum = (n: number) => String(n).replace('.', ',')
 const fmtSize = (d: Defect) => (d.width != null ? `${fmtNum(d.size)} × ${fmtNum(d.width)} ${d.unit}` : d.size > 0 ? `${fmtNum(d.size)} ${d.unit}` : '—')
 const defectTitle = (d: Defect) => d.component || d.defect
 const defectSummary = (d: Defect) => [d.component ? d.defect : '', d.action, fmtSize(d)].filter((part) => part && part !== '—').join(' · ')
@@ -422,246 +355,6 @@ const defectProps = (d: Defect) => [d.material, d.brand, ...(d.tags ?? [])].filt
 const statusClass = (status: string) => `s${status.replace(/ /g, '-').toLowerCase()}`
 const newId = () => db.uuid()
 
-const NUM_WORDS: Record<string, string> = {
-  nul: '0', één: '1', een: '1', twee: '2', drie: '3', vier: '4', vijf: '5', zes: '6', zeven: '7', acht: '8', negen: '9', tien: '10',
-  elf: '11', twaalf: '12', dertien: '13', veertien: '14', vijftien: '15', zestien: '16', zeventien: '17', achttien: '18', negentien: '19',
-  twintig: '20', dertig: '30', veertig: '40', vijftig: '50', zestig: '60', zeventig: '70', tachtig: '80', negentig: '90', honderd: '100',
-}
-const NUM_WORD_PATTERN = Object.keys(NUM_WORDS).sort((a, b) => b.length - a.length).join('|')
-
-type Recognition = { kind: 'Merk' | 'Materiaal'; name: string; from: string }
-type ParsedSpeech = Draft & { unknownType: string; recognized: Recognition[] }
-
-const CATEGORY_KEYWORDS: [RegExp, string][] = [
-  [/^ballast/, 'Ballast'],
-  [/^doorvoer/, 'Doorvoeren'],
-  [/^lood/, 'Loodslabben / loodvervanger'],
-  [/^(opgaand|dakrand)/, 'Dakranden / opgaand werk'],
-]
-
-const STOPWORDS = new Set(
-  ('de het een is zijn van in op er aan met en te dat die dit deze bij voor door over tot niet ook maar worden wordt werd heeft hebben had moet moeten ' +
-    'kan kunnen zou zal naar uit om als dan nog wel geen heel zeer erg veel zo nu ik je we wij hier daar waarbij ongeveer circa ca onder boven rond rondom tegen ' +
-    'dus want omdat waar wat hoe sinds plaatselijk').split(' '),
-)
-
-// Irregular forms and conjugations that a suffix rule cannot reduce: "gescheurd" -> scheur, "lekt" -> lek.
-const ALIASES: Record<string, string> = {
-  lekt: 'lek', lekken: 'lek', lekkage: 'lek', lekkages: 'lek', gelekt: 'lek', lekke: 'lek', lekkend: 'lek',
-  gescheurd: 'scheur', gescheurde: 'scheur', scheuren: 'scheur', scheurtje: 'scheur', scheurtjes: 'scheur', scheurt: 'scheur',
-  gebroken: 'breuk', breekt: 'breuk', breuken: 'breuk', kapot: 'breuk', gebarsten: 'barst', barsten: 'barst',
-  verstopt: 'verstop', verstopping: 'verstop', losgeraakt: 'losgeraak', losgekomen: 'losgeraak', loslaat: 'losgeraak', losgelaten: 'losgeraak',
-  ontbreekt: 'ontbreek', ontbreken: 'ontbreek', ontbrekend: 'ontbreek', verdwenen: 'ontbreek', vervuild: 'vervuil', vervuilt: 'vervuil',
-}
-
-const SUFFIXES = ['vorming', 'ingen', 'ing', 'heden', 'heid', 'elijk', 'lijk', 'en', 'es', 's', 'e', 't', 'd']
-
-function stemWord(raw: string): string {
-  let w = raw.toLowerCase()
-  if (ALIASES[w]) return ALIASES[w]
-  if (/^ge/.test(w) && /(d|t|en)$/.test(w) && w.length > 6) w = w.slice(2)
-  if (ALIASES[w]) return ALIASES[w]
-  for (const suffix of SUFFIXES) {
-    // Single letters are only stripped from longer words, so "grind" stays "grind" but "vervuild" becomes "vervuil".
-    const minLength = suffix.length === 1 ? (suffix === 's' ? 6 : 7) : suffix.length + 4
-    if (w.endsWith(suffix) && w.length >= minLength) return w.slice(0, -suffix.length)
-  }
-  return w
-}
-
-const stemsMatch = (a: string, b: string) => a === b || (Math.min(a.length, b.length) >= 5 && (a.includes(b) || b.includes(a)))
-const tokenMatches = (token: { word: string; stem: string }, stem: string) => stemsMatch(token.stem, stem) || (stem.length >= 5 && token.word.includes(stem))
-const wordsOf = (text: string) => text.toLowerCase().match(/[\p{L}\d][\p{L}\d'’,.-]*[\p{L}\d]|[\p{L}\d]/gu) ?? []
-const contentStems = (text: string) =>
-  [...new Set(wordsOf(text).filter((word) => !STOPWORDS.has(word) && /\p{L}/u.test(word) && (word.length >= 3 || ALIASES[word])).map(stemWord))]
-
-// Stems that occur in many standard defect texts say little ("dakbedekking"), so they count less.
-let STEM_DF = new Map<string, number>()
-type SpeechEntry = { category: string; component: ComponentData; nameStems: string[]; defects: { text: string; stems: string[] }[] }
-let SPEECH_INDEX: SpeechEntry[] = []
-let ALL_TAGS: string[] = []
-function rebuildSpeechIndex() {
-  STEM_DF = new Map()
-  SPEECH_INDEX = CATEGORIES.flatMap((category) =>
-    category.onderdelen.map((component) => {
-      const defects = component.gebreken.map((text) => ({ text, stems: contentStems(text) }))
-      for (const entry of defects) for (const stem of entry.stems) STEM_DF.set(stem, (STEM_DF.get(stem) ?? 0) + 1)
-      return { category: category.name, component, nameStems: contentStems(component.label), defects }
-    }),
-  )
-  ALL_TAGS = [...new Set(CATEGORIES.flatMap((category) => category.onderdelen.flatMap((component) => component.eigenschappen)))]
-}
-const stemWeight = (stem: string) => ((STEM_DF.get(stem) ?? 0) > 6 ? 0.4 : 1)
-const DEFECT_WORD = /^(scheur|vocht|lek|corros|roest|loszit|gat\b|gaten|beschadig|schimmel|rot\b|defect|barst|breuk|verstop)/u
-
-type Measure = { kind: 'lxb' | 'oppervlakte' | 'lengte'; a: string; b?: string; unit: 'cm' | 'm' | 'm²' | 'm¹' }
-const dec = (value: string) => value.replace('.', ',')
-const toNumber = (value: string) => Number(value.replace(',', '.'))
-
-// A measure that does not fit the component's measure type is never dropped: it goes to the note.
-function fitMeasure(kind: Afmeting, m: Measure): { size: string; width: string; unit: string } | null {
-  if (kind === 'geen') return null
-  if (m.kind === 'lxb') {
-    if (kind === 'lxb') return { size: dec(m.a), width: dec(m.b ?? ''), unit: m.unit === 'cm' ? 'cm' : 'm' }
-    if (kind === 'oppervlakte') {
-      const factor = m.unit === 'cm' ? 0.01 : 1
-      const area = Math.round(toNumber(m.a) * toNumber(m.b ?? '0') * factor * factor * 100) / 100
-      return { size: fmtNum(area), width: '', unit: 'm²' }
-    }
-    return null
-  }
-  if (m.kind === kind) return { size: dec(m.a), width: '', unit: m.unit }
-  return null
-}
-
-const measureText = (m: Measure) => (m.kind === 'lxb' ? `${dec(m.a)} × ${dec(m.b ?? '')} ${m.unit}` : `${dec(m.a)} ${m.unit}`)
-
-function parseSpeech(text: string, sections: string[] | null = null): ParsedSpeech {
-  const out: ParsedSpeech = { ...EMPTY_DRAFT, count: '', unknownType: '', recognized: [] }
-  let rest = text.toLowerCase()
-  rest = rest.replace(new RegExp(`(?<!\\p{L})(${NUM_WORD_PATTERN})\\s+komma\\s+(${NUM_WORD_PATTERN})(?!\\p{L})`, 'gu'), (_m, a: string, b: string) => `${NUM_WORDS[a]},${NUM_WORDS[b]}`)
-  rest = rest.replace(new RegExp(`(?<!\\p{L})(${NUM_WORD_PATTERN})(?=\\s*(?:meter|vierkante|stuks?|keer|bij|by|x|centimeters?|cm)(?!\\p{L}))`, 'gu'), (w) => NUM_WORDS[w])
-  rest = rest.replace(new RegExp(`(?<=(?:bij|by|keer)\\s)(${NUM_WORD_PATTERN})(?!\\p{L})`, 'gu'), (w) => NUM_WORDS[w])
-  const forced = CATEGORY_KEYWORDS.find(([pattern]) => wordsOf(rest).some((word) => pattern.test(word)))?.[1]
-
-  const take = (pattern: RegExp, apply: (match: RegExpMatchArray) => void) => {
-    const match = rest.match(pattern)
-    if (!match) return false
-    apply(match)
-    rest = rest.replace(match[0], ' ')
-    return true
-  }
-
-  // Roof section: "dakvlak A", "dakvlak 2", "dakvlak noord"
-  take(/dakvlak\s+(?!(?:is|heeft|van|en|met|bij|op|in|de|het|een|plat)(?!\p{L}))([\p{L}\d]+)/u, (m) => {
-    const token = m[1]
-    const name = `Dakvlak ${token.length === 1 && /\p{L}/u.test(token) ? token.toUpperCase() : token}`
-    out.roofSection = sections?.find((item) => item.toLowerCase() === name.toLowerCase()) ?? name
-  })
-
-  // Measure: "100 bij 100 centimeter", "100x100 cm", "1 bij 1 meter", "12 vierkante meter", "8 meter"
-  const num = '(\\d+(?:[.,]\\d+)?)'
-  let measure: Measure | null = null
-  take(new RegExp(`${num}\\s*(?:x|×|\\*|bij|by|keer)\\s*${num}\\s*(centimeters?|cm|meters?|m)?(?!\\p{L})`, 'u'), (m) => {
-    const unit = m[3] ? (/^c/.test(m[3]) ? 'cm' : 'm') : toNumber(m[1]) >= 10 && toNumber(m[2]) >= 10 ? 'cm' : 'm'
-    measure = { kind: 'lxb', a: m[1], b: m[2], unit }
-  }) ||
-    take(new RegExp(`${num}\\s*(?:vierkante\\s*meters?|m²|m2|m\\s*2)(?!\\p{L})`, 'u'), (m) => { measure = { kind: 'oppervlakte', a: m[1], unit: 'm²' } }) ||
-    take(new RegExp(`${num}\\s*(?:centimeters?|cm)(?!\\p{L})`, 'u'), (m) => { measure = { kind: 'lengte', a: String(toNumber(m[1]) / 100), unit: 'm¹' } }) ||
-    take(new RegExp(`${num}\\s*(?:strekkende\\s*meters?|meters?|m1|m¹|m)(?!\\p{L})`, 'u'), (m) => { measure = { kind: 'lengte', a: m[1], unit: 'm¹' } })
-
-  take(/aantal\s*(?:van\s*)?(\d+)(?:\s*stuks?)?/u, (m) => { out.count = m[1] }) || take(/(\d+)\s*(?:stuks?|keer)(?!\p{L})/u, (m) => { out.count = m[1] })
-
-  // Action
-  const actions: [RegExp, string][] = [
-    [/(?<!\p{L})(?:vervang\p{L}*|(?:nieuw\p{L}*\s+)?(?:plaats|aanbrengen)\p{L}*)/u, 'Vervangen'],
-    [/(?<!\p{L})(?:repar\p{L}*|herstel\p{L}*)/u, 'Repareren'],
-    [/(?<!\p{L})(?:reinig\p{L}*|schoonmaak\p{L}*|schoonmaken|ontstop\p{L}*|schoonvegen)/u, 'Reinigen'],
-    [/(?<!\p{L})(?:controle\p{L}*|inspecteer\p{L}*|inspectie|nakijken)/u, 'Controleren'],
-  ]
-  for (const [pattern, action] of actions) {
-    if (take(pattern, () => { out.action = action })) break
-  }
-
-  // Properties: presets from the data file, plus material and brand
-  const tags: string[] = []
-  for (const tag of ALL_TAGS) {
-    const compact = tag.toLowerCase().replace('wandig', '[\\s-]?wandig')
-    if (take(new RegExp(`(?<!\\p{L})${compact}(?!\\p{L})`, 'u'), () => tags.push(tag))) continue
-  }
-  // Component and defect: stems of the remaining words against the names and standard defect texts of the data file
-  const tokens = wordsOf(rest).map((word) => ({ word, stem: stemWord(word) }))
-  const consumed = new Set<number>()
-  // Material and brand: names and aliases ("ie ko pal"), then fuzzy matching ("ikopaal")
-  const spoken = tokens.map((token) => token.word)
-  const materialHit = recognizeItem(spoken, MATERIAL_ITEMS)
-  const brandHit = recognizeItem(spoken, BRAND_ITEMS, new Set(materialHit?.indices))
-  for (const index of [...(materialHit?.indices ?? []), ...(brandHit?.indices ?? [])]) consumed.add(index)
-  const material = materialHit?.item.name ?? ''
-  const brand = brandHit?.item.name ?? ''
-  if (materialHit) out.recognized.push({ kind: 'Materiaal', name: materialHit.item.name, from: materialHit.from })
-  if (brandHit) out.recognized.push({ kind: 'Merk', name: brandHit.item.name, from: brandHit.from })
-  // A spoken category ("ballast", "doorvoer") picks the category but does not take part in matching names and defects.
-  const matchable = tokens.filter((token, index) => !consumed.has(index) && !CATEGORY_KEYWORDS.some(([pattern]) => pattern.test(token.word)))
-  let best: { entry: SpeechEntry; defect: number; defects: { text: string; stems: string[] }[]; score: number } | null = null
-  for (const entry of SPEECH_INDEX) {
-    const nameHit = new Set(matchable.filter((token) => entry.nameStems.some((stem) => tokenMatches(token, stem))).map((token) => token.stem)).size
-    const defects = entry.defects
-    const scored = defects.map((defect) => {
-      let overlap = 0
-      let total = 0
-      for (const stem of defect.stems) {
-        if (entry.nameStems.some((nameStem) => stemsMatch(stem, nameStem))) continue
-        total += stemWeight(stem)
-        if (matchable.some((token) => tokenMatches(token, stem))) overlap += stemWeight(stem)
-      }
-      return { overlap, coverage: total ? overlap / total : 0 }
-    })
-    const top = scored.reduce((max, item) => (item.overlap > max.overlap || (item.overlap === max.overlap && item.coverage > max.coverage) ? item : max), { overlap: 0, coverage: 0 })
-    const winners = scored.flatMap((item, index) => (item.overlap > 0 && item.overlap === top.overlap && item.coverage === top.coverage ? [index] : []))
-    // Several equally good defects: do not guess, the inspector picks (the words stay in the note).
-    const bestDefect = winners.length === 1 ? winners[0] : -1
-    if (nameHit === 0 && top.overlap < 1.5) continue
-    const score = nameHit * 3 + top.overlap + (forced === entry.category ? 2 : 0)
-    if (!best || score > best.score) best = { entry, defect: bestDefect, defects, score }
-  }
-  if (best) {
-    const chosen = best as { entry: SpeechEntry; defect: number; defects: { text: string; stems: string[] }[] }
-    out.category = chosen.entry.category
-    out.component = chosen.entry.component.label
-    tokens.forEach((token, index) => {
-      if (chosen.entry.nameStems.some((stem) => tokenMatches(token, stem))) consumed.add(index)
-    })
-    if (chosen.defect >= 0) {
-      const picked = chosen.defects[chosen.defect]
-      out.defect = picked.text
-      tokens.forEach((token, index) => {
-        if (picked.stems.some((stem) => tokenMatches(token, stem))) consumed.add(index)
-      })
-    }
-  } else if (forced) out.category = forced
-  tokens.forEach((token, index) => {
-    if (CATEGORY_KEYWORDS.some(([pattern]) => pattern.test(token.word))) consumed.add(index)
-  })
-
-  // A defect word without a match in the list is never dropped: the check screen asks what to do with it.
-  if (!out.defect) {
-    const index = tokens.findIndex((token, i) => !consumed.has(i) && DEFECT_WORD.test(token.word))
-    if (index >= 0) {
-      out.unknownType = tokens[index].word
-      consumed.add(index)
-    }
-  }
-
-  // Measure: fits the component, otherwise it goes to the note
-  const extra: string[] = []
-  const kind = out.component ? afmetingOf(out.category, out.component) : (measure as Measure | null)?.kind ?? 'oppervlakte'
-  if (measure) {
-    const fitted = fitMeasure(kind, measure)
-    if (fitted) Object.assign(out, fitted)
-    else extra.push(`Maat genoemd: ${measureText(measure)}`)
-  }
-  if (out.component && !out.size && kind !== 'geen') out.unit = unitForKind(kind)
-
-  const category = categoryOf(out.category)
-  if (material) {
-    if (category.materials.includes(material)) out.material = material
-    else tags.push(material)
-  }
-  if (brand) {
-    if (category.brands.includes(brand)) out.brand = brand
-    else tags.push(brand)
-  }
-  out.tags = tags
-
-  // Everything that remains goes to the note
-  const leftovers = tokens.filter((token, index) => !consumed.has(index) && !STOPWORDS.has(token.word)).map((token) => token.word)
-  const note = [leftovers.join(' '), ...extra].filter(Boolean).join('. ')
-  out.note = note ? note.charAt(0).toUpperCase() + note.slice(1) : ''
-  return out
-}
-
-applyLists(defaultLists())
 
 function parseProjectSpeech(text: string): ProjectDraft {
   const out: ProjectDraft = { ...EMPTY_PROJECT_DRAFT }
@@ -2082,6 +1775,9 @@ function App() {
   const [lists, setLists] = useState<ListsData>(() => LISTS)
   const [listsCustom, setListsCustom] = useState(false)
   const [recognized, setRecognized] = useState<Recognition[]>([])
+  // One recording with several defects: each one is checked, edited and removed on its own
+  type BatchItem = { id: string; draft: Draft; unknownType: string; recognized: Recognition[] }
+  const [batch, setBatch] = useState<BatchItem[]>([])
   // Start of an inspection from the home screen: which flow, which project, which roof section
   const [pick, setPick] = useState<{ target: Screen; projectId: string | null; section: string } | null>(null)
   const [startTarget, setStartTarget] = useState<Screen | null>(null)
@@ -2265,6 +1961,7 @@ function App() {
   const resetDraft = () => {
     setUnknownType('')
     setRecognized([])
+    setBatch([])
     setDraft({ ...EMPTY_DRAFT, roofSection: defaultSection() })
     setDraftPhoto(null)
     setPreviewUrl(null)
@@ -2288,6 +1985,7 @@ function App() {
     setActiveInspectionId(projectId)
     setUnknownType('')
     setRecognized([])
+    setBatch([])
     setDraft({ ...EMPTY_DRAFT, roofSection: section })
     setDraftPhoto(null)
     setPreviewUrl(null)
@@ -2325,7 +2023,7 @@ function App() {
   const draftDirty = Boolean(draft.component || draft.defect || draft.size || draft.action || draft.note || draft.tags.length || draft.material || draft.brand || draftPhoto)
   const projectDirty = Object.values(projectDraft).some((value) => value.trim() !== '')
   const dirty =
-    (['d-defect', 'e-check', 'f-confirm'].includes(screen) && draftDirty) ||
+    (['d-defect', 'e-check', 'f-confirm'].includes(screen) && (draftDirty || batch.length > 0)) ||
     (['project-new', 'project-check'].includes(screen) && projectDirty) ||
     (screen === 'f-camera' && Boolean(previewUrl || draftPhoto)) ||
     (['e-record', 'e-transcript'].includes(screen) && transcript.trim() !== '')
@@ -2472,6 +2170,12 @@ function App() {
   }
 
   const activeInspection = projects.find((project) => project.id === activeInspectionId)
+  const speechContext = {
+    projectName: activeInspection?.name ?? looseLocation.projectName,
+    address: activeInspection?.address ?? looseLocation.address,
+    city: activeInspection?.city ?? looseLocation.city,
+    places: projects.flatMap((project) => [project.name, project.address, project.city]),
+  }
   const sectionNames = activeInspection ? activeInspection.roofSections.map((section) => section.name) : null
   const location: LocationFields = activeInspection
     ? { projectName: activeInspection.name, client: activeInspection.client, address: activeInspection.address, city: activeInspection.city }
@@ -2529,30 +2233,30 @@ function App() {
     showToast('Lijsten teruggezet naar standaard')
   }
 
-  const addUnknownType = () => {
-    if (!draft.component) {
+  const addUnknownType = (target: Draft = draft, unknown = unknownType, apply: (next: Draft) => void = setDraft, done: () => void = () => setUnknownType('')) => {
+    if (!target.component) {
       showToast('Kies eerst een onderdeel')
       return
     }
-    const label = unknownType.charAt(0).toUpperCase() + unknownType.slice(1)
-    const existing = defectOptions(draft.category, draft.component).find((option) => option.toLowerCase() === label.toLowerCase())
+    const label = unknown.charAt(0).toUpperCase() + unknown.slice(1)
+    const existing = defectOptions(target.category, target.component).find((option) => option.toLowerCase() === label.toLowerCase())
     if (!existing) {
       changeLists({
         ...lists,
         categories: lists.categories.map((category) =>
-          category.name !== draft.category ? category : { ...category, onderdelen: category.onderdelen.map((item) => (item.label === draft.component ? { ...item, gebreken: [...item.gebreken, label] } : item)) },
+          category.name !== target.category ? category : { ...category, onderdelen: category.onderdelen.map((item) => (item.label === target.component ? { ...item, gebreken: [...item.gebreken, label] } : item)) },
         ),
       })
     }
-    setDraft((current) => ({ ...current, defect: existing ?? label }))
-    setUnknownType('')
+    apply({ ...target, defect: existing ?? label })
+    done()
   }
 
   // "Kies uit lijst": the word is not thrown away, it goes to the note.
-  const dismissUnknownType = () => {
+  const dismissUnknownType = (target: Draft = draft, unknown = unknownType, apply: (next: Draft) => void = setDraft, done: () => void = () => setUnknownType('')) => {
     // Roofers cannot change the lists: the word is marked as a proposal for the office
-    setDraft((current) => ({ ...current, suggestedType: isOffice ? current.suggestedType : unknownType, note: [current.note, `Genoemd gebrek: ${unknownType}`].filter(Boolean).join('. ') }))
-    setUnknownType('')
+    apply({ ...target, suggestedType: isOffice ? target.suggestedType : unknown, note: [target.note, `Genoemd gebrek: ${unknown}`].filter(Boolean).join('. ') })
+    done()
   }
 
   // Reading and shrinking a photo: used by the camera screen and by the form, errors show in the error bar
@@ -2578,7 +2282,7 @@ function App() {
     if (photo) setDraftPhoto(photo)
   }
 
-  const fieldCtx: FieldCtx = { sections: sectionNames, unknownType, onAddUnknown: addUnknownType, onDismissUnknown: dismissUnknownType, isOffice, photo: draftPhoto, onPhoto: attachPhoto }
+  const fieldCtx: FieldCtx = { sections: sectionNames, unknownType, onAddUnknown: () => addUnknownType(), onDismissUnknown: () => dismissUnknownType(), isOffice, photo: draftPhoto, onPhoto: attachPhoto }
 
   const updateProject = (id: string, fields: ProjectFields) =>
     setProjects((current) => current.map((project) => (project.id === id ? { ...project, ...fields, name: fields.name || project.name } : project)))
@@ -2776,8 +2480,9 @@ function App() {
   const measureOk = draftKind === 'geen' || (parseNum(draft.size) > 0 && (draftKind !== 'lxb' || parseNum(draft.width) > 0))
   const draftValid = Boolean(draft.roofSection.trim() && draft.component && draft.defect.trim() && measureOk)
 
-  const saveDefect = (source: Defect['source']) => {
-    const defect: Defect = {
+  const buildDefect = (draft: Draft, source: Defect['source'], photo?: string | null): Defect => {
+    const draftKind = draft.component ? afmetingOf(draft.category, draft.component) : 'oppervlakte'
+    return {
       id: newId(),
       projectId: activeInspection?.id ?? null,
       projectName: activeInspection?.name ?? (looseLocation.projectName || 'Geen project'),
@@ -2797,10 +2502,35 @@ function App() {
       note: draft.note.trim(),
       status: 'Te controleren',
       suggestedType: draft.suggestedType || undefined,
-      photo: draftPhoto ?? undefined,
+      photo: photo ?? undefined,
       source,
       createdAt: new Date().toISOString(),
     }
+  }
+
+  const draftIsValid = (draft: Draft) => {
+    const kind = draft.component ? afmetingOf(draft.category, draft.component) : 'oppervlakte'
+    return Boolean(draft.roofSection.trim() && draft.component && draft.defect.trim() && (kind === 'geen' || (parseNum(draft.size) > 0 && (kind !== 'lxb' || parseNum(draft.width) > 0))))
+  }
+
+  const ensureSection = (name: string) => {
+    if (activeInspection && !activeInspection.roofSections.some((section) => section.name === name)) {
+      updateSections(activeInspection.id, [...activeInspection.roofSections, { id: newId(), name }])
+    }
+  }
+
+  const saveBatch = () => {
+    if (!batch.length || !batch.every((item) => draftIsValid(item.draft))) return
+    const created = batch.map((item) => buildDefect(item.draft, 'spraak'))
+    for (const name of new Set(created.map((item) => item.roofSection))) ensureSection(name)
+    setDefects((current) => [...created, ...current])
+    resetDraft()
+    navigate('d-office')
+    showToast(`${created.length} gebreken opgeslagen`)
+  }
+
+  const saveDefect = (source: Defect['source']) => {
+    const defect = buildDefect(draft, source, draftPhoto)
     if (activeInspection && !activeInspection.roofSections.some((section) => section.name === defect.roofSection)) {
       updateSections(activeInspection.id, [...activeInspection.roofSections, { id: newId(), name: defect.roofSection }])
     }
@@ -3208,7 +2938,8 @@ function App() {
         <Button disabled={!transcript.trim() || recording} onClick={() => navigate('e-transcript')}>Verwerk tekst</Button>
       </div>
     </>
-    const live = parseSpeech(transcript, sectionNames)
+    const liveMulti = parseSpeechMulti(transcript, sectionNames, speechContext)
+    const live = liveMulti.items[0] ?? parseSpeech('', sectionNames)
     const projectLive = parseProjectSpeech(transcript)
     const projectVoice = voiceMode === 'project'
     const voiceTitle = projectVoice
@@ -3269,7 +3000,7 @@ function App() {
   } else if (screen === 'e-transcript') {
     const found = voiceMode === 'project'
       ? Object.entries(parseProjectSpeech(transcript)).filter(([key, value]) => ['client', 'address', 'roofType', 'area', 'contact', 'phone'].includes(key) && value).length
-      : Object.entries(parseSpeech(transcript, sectionNames)).filter(([key, value]) => ['roofSection', 'component', 'defect', 'action', 'size', 'material', 'brand', 'tags', 'count', 'unknownType', 'note'].includes(key) && (Array.isArray(value) ? value.length > 0 : value)).length
+      : Object.entries(parseSpeechMulti(transcript, sectionNames, speechContext).items[0] ?? parseSpeech('', sectionNames)).filter(([key, value]) => ['roofSection', 'component', 'defect', 'action', 'size', 'material', 'brand', 'tags', 'count', 'unknownType', 'note'].includes(key) && (Array.isArray(value) ? value.length > 0 : value)).length
     content = (
       <div className="screen-content">
         <SectionTitle eyebrow="Automatisch uitgeschreven" title="Transcriptie" intro="Controleer de tekst en pas hem aan waar nodig." />
@@ -3277,22 +3008,66 @@ function App() {
           <div className="quote-mark">“</div>
           <textarea className="transcript-edit" rows={6} value={transcript} onChange={(event) => setTranscript(event.target.value)} placeholder="Geen tekst herkend. Typ hier wat je ziet." aria-label="Transcriptie bewerken" />
         </div>
-        <div className="detected"><Icon name="sparkles" size={17} /> {found} {found === 1 ? 'veld' : 'velden'} herkend</div>
+        <div className="detected"><Icon name="sparkles" size={17} /> {found} {found === 1 ? 'veld' : 'velden'} herkend{voiceMode !== 'project' && parseSpeechMulti(transcript, sectionNames, speechContext).items.length > 1 ? ` · ${parseSpeechMulti(transcript, sectionNames, speechContext).items.length} gebreken` : ''}</div>
         <div className="button-stack">
           <Button disabled={!transcript.trim()} onClick={() => {
             if (voiceMode === 'project') {
               setProjectDraft(parseProjectSpeech(transcript))
               navigate('project-check')
             } else {
-              const { unknownType: unknown, recognized: spokenNames, ...parsed } = parseSpeech(transcript, sectionNames)
-              setUnknownType(unknown)
-              setRecognized(spokenNames)
-              setDraft({ ...parsed, count: parsed.count || '1', roofSection: parsed.roofSection || defaultSection() })
+              const multi = parseSpeechMulti(transcript, sectionNames, speechContext)
+              const toDraft = (parsed: ParsedSpeech): BatchItem => {
+                const { unknownType: unknown, recognized: spokenNames, ...fields } = parsed
+                return { id: newId(), unknownType: unknown, recognized: spokenNames, draft: { ...fields, count: fields.count || '1', roofSection: fields.roofSection || defaultSection() } }
+              }
+              if (multi.items.length > 1) {
+                setBatch(multi.items.map(toDraft))
+                setUnknownType('')
+                setRecognized([])
+              } else {
+                const single = toDraft(multi.items[0] ?? parseSpeech('', sectionNames))
+                setBatch([])
+                setUnknownType(single.unknownType)
+                setRecognized(single.recognized)
+                setDraft(single.draft)
+              }
               navigate('e-check')
             }
           }}>Velden invullen</Button>
           <Button variant="secondary" onClick={() => { setTranscript(''); setSeconds(0); navigate('e-record') }}>Opnieuw</Button>
         </div>
+      </div>
+    )
+  } else if (screen === 'e-check' && batch.length > 0) {
+    const update = (id: string, next: Draft) => setBatch((current) => current.map((item) => (item.id === id ? { ...item, draft: next } : item)))
+    const valid = batch.every((item) => draftIsValid(item.draft))
+    content = (
+      <div className="screen-content">
+        <SectionTitle eyebrow="Controle" title={`${batch.length} gebreken herkend`} intro="Elk gebrek staat los: pas het aan of verwijder het als het niet klopt." />
+        {deviceMode === 'phone' && locationCard}
+        {batch.map((item, index) => {
+          const itemCtx: FieldCtx = {
+            ...fieldCtx,
+            unknownType: item.unknownType,
+            onAddUnknown: () => addUnknownType(item.draft, item.unknownType, (next) => update(item.id, next), () => setBatch((current) => current.map((other) => (other.id === item.id ? { ...other, unknownType: '' } : other)))),
+            onDismissUnknown: () => dismissUnknownType(item.draft, item.unknownType, (next) => update(item.id, next), () => setBatch((current) => current.map((other) => (other.id === item.id ? { ...other, unknownType: '' } : other)))),
+          }
+          return (
+            <section className="batch-card" key={item.id} aria-label={`Gebrek ${index + 1}`}>
+              <div className="batch-head">
+                <strong>Gebrek {index + 1}{item.draft.component ? ` · ${item.draft.component}` : ''}</strong>
+                <button type="button" className="batch-remove" onClick={() => { const rest = batch.filter((other) => other.id !== item.id); setBatch(rest); if (!rest.length) navigate('e-record') }}>Verwijderen</button>
+              </div>
+              {item.recognized
+                .filter((found) => (found.kind === 'Merk' ? item.draft.brand : item.draft.material) === found.name && compactText(found.from) !== compactText(found.name))
+                .map((found) => <div className="recognized-note" key={found.kind}>Herkend als <strong>{found.name}</strong> (uit ‘{found.from}’)</div>)}
+              <DraftFields draft={item.draft} onChange={(next) => update(item.id, next)} ctx={itemCtx} />
+              {!draftIsValid(item.draft) && <div className="required-note">Vul dakvlak, onderdeel, gebrek en afmetingen in.</div>}
+            </section>
+          )
+        })}
+        <Button onClick={saveBatch} icon="check" disabled={!valid}>{batch.length === 1 ? 'Bevestig' : `Bevestig alle ${batch.length}`}</Button>
+        <Button variant="secondary" onClick={() => navigate('e-record')}>Opnieuw</Button>
       </div>
     )
   } else if (screen === 'e-check') {

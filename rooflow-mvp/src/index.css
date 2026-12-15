@@ -2186,3 +2186,9 @@ a:hover { color: var(--accent); }
 .office-row .or-meta { font-size: 12px; color: var(--muted-text); }
 .office-row .office-note-line { font-size: 12px; }
 .office-row .suggested-badge { display: block; }
+
+/* Spraak: meerdere gebreken in één opname */
+.batch-card { display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px solid var(--border, #d5dde3); border-radius: 14px; background: var(--surface, #fff); }
+.batch-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.batch-head strong { color: var(--primary); min-width: 0; }
+.batch-remove { flex: none; border: 1px solid #c0392b; color: #a52a1f; background: transparent; border-radius: 10px; padding: 6px 12px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }

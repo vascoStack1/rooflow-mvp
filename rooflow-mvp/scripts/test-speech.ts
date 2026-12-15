@@ -1,0 +1,76 @@
+// Run with: npm run test:speech
+// Checks that one recording with several defects is split per sentence, that location sentences stay out of the
+// note, that synonyms and managed properties are recognized (default lists from src/data/gebreken.json).
+import { applyLists, defaultLists, parseSpeechMulti, type SpeechContext } from '../src/lib/speech.ts'
+
+const lists = defaultLists()
+// A property that was added later in "Lijsten beheren"
+lists.categories.find((category) => category.name === 'Doorvoeren')!.onderdelen.find((item) => item.label === 'Lichtkoepels')!.eigenschappen.push('Transparant')
+applyLists(lists)
+
+type Expect = { component: string; defect?: string; action?: string; tags?: string[]; noteHas?: string[]; noteNot?: string[]; size?: string }
+type Case = { name: string; text: string; ctx?: SpeechContext; items: Expect[]; skipped?: string[] }
+
+const cases: Case[] = [
+  {
+    name: 'pluvia-afvoer + afschot, projectzin eruit',
+    text: 'De pluvia-afvoer is lek. VvE Waterland 5 Purmerend. Op combinatie dak komt onvoldoende afschot, adviseer isolatie toe te brengen afschot zodat beter toeloopt, hoogste punt laagste punt 2 cm. Maat genoemd: 0,1 m¹.',
+    items: [
+      { component: 'Hemelwaterafvoeren', defect: 'De pluvia-afvoer is lek', noteNot: ['Waterland', 'Purmerend'] },
+      { component: 'Wateraccumulatie / waterhuishouding', defect: 'Het afschot van het dak is onvoldoende', action: 'Anders', noteHas: ['2 cm', 'Afschot aanbrengen'], noteNot: ['Waterland', 'Purmerend', 'toeloopt'] },
+    ],
+    skipped: ['VvE Waterland 5 Purmerend.'],
+  },
+  {
+    name: 'huidig project en adres uit de context, eigenschap uit de lijst',
+    text: 'Bedrijfspand Zaandam, Kerkstraat 12. De transparante lichtkoepel heeft een scheur, 100 bij 100 cm. De afvoer is verstopt, reinigen.',
+    ctx: { projectName: 'Bedrijfspand Zaandam', address: 'Kerkstraat 12', city: 'Zaandam' },
+    items: [
+      { component: 'Lichtkoepels', tags: ['Transparant'], noteNot: ['Transparant', 'Kerkstraat', 'Zaandam'], size: '100' },
+      { component: 'Hemelwaterafvoeren', action: 'Reinigen' },
+    ],
+    skipped: ['Bedrijfspand Zaandam, Kerkstraat 12.'],
+  },
+  {
+    name: 'water blijft staan wint van afvoer, drie gebreken',
+    text: 'Pluviaal is verstopt, reinigen. Water blijft staan bij de hoek, hoogste punt laagste punt 3 cm. Dakvlak 2 heeft een lekkende lichtkoepel. Adres is Dorpsstraat 3 in Edam.',
+    items: [
+      { component: 'Hemelwaterafvoeren', defect: 'De afvoer is verstopt', action: 'Reinigen' },
+      { component: 'Wateraccumulatie / waterhuishouding', noteHas: ['3 cm'] },
+      { component: 'Lichtkoepels' },
+    ],
+    skipped: ['Adres is Dorpsstraat 3 in Edam.'],
+  },
+  {
+    name: 'losse maat hoort bij vorig gebrek, één gebrek blijft één',
+    text: 'Plooivorming in de dakbedekking. Twaalf vierkante meter. Icopal.',
+    items: [{ component: 'Plooivorming', size: '12' }],
+  },
+]
+
+let failed = 0
+const check = (label: string, ok: boolean, detail: string) => {
+  if (!ok) failed++
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}${ok ? '' : `: ${detail}`}`)
+}
+
+for (const test of cases) {
+  const result = parseSpeechMulti(test.text, null, test.ctx)
+  check(`${test.name}: ${test.items.length} gebreken`, result.items.length === test.items.length, `kreeg ${result.items.length}: ${result.items.map((item) => item.component).join(' | ')}`)
+  test.items.forEach((want, index) => {
+    const got = result.items[index]
+    if (!got) return
+    const label = `${test.name} [${index + 1}]`
+    check(`${label} onderdeel ${want.component}`, got.component === want.component, `kreeg ${got.component}`)
+    if (want.defect !== undefined) check(`${label} gebrek`, got.defect === want.defect, `kreeg ${got.defect}`)
+    if (want.action !== undefined) check(`${label} actie ${want.action}`, got.action === want.action, `kreeg ${got.action}`)
+    if (want.size !== undefined) check(`${label} maat ${want.size}`, got.size === want.size, `kreeg ${got.size}`)
+    if (want.tags) check(`${label} eigenschappen ${want.tags.join(', ')}`, want.tags.every((tag) => got.tags.includes(tag)), `kreeg ${got.tags.join(', ')}`)
+    for (const part of want.noteHas ?? []) check(`${label} opmerking bevat '${part}'`, got.note.includes(part), `kreeg '${got.note}'`)
+    for (const part of want.noteNot ?? []) check(`${label} opmerking bevat niet '${part}'`, !got.note.toLowerCase().includes(part.toLowerCase()), `kreeg '${got.note}'`)
+  })
+  for (const part of test.skipped ?? []) check(`${test.name}: '${part}' overgeslagen`, result.skipped.includes(part), `kreeg ${JSON.stringify(result.skipped)}`)
+}
+
+console.log(failed ? `\n${failed} test(s) mislukt` : '\nAlle tests geslaagd')
+process.exit(failed ? 1 : 0)
