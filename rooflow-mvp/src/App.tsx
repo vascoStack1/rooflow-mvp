@@ -2321,13 +2321,24 @@ function App() {
 
   const replace = (next: Screen) => setScreen(next)
 
+  // Unsaved input on the current screen (asked about before it is thrown away)
+  const draftDirty = Boolean(draft.component || draft.defect || draft.size || draft.action || draft.note || draft.tags.length || draft.material || draft.brand || draftPhoto)
+  const projectDirty = Object.values(projectDraft).some((value) => value.trim() !== '')
+  const dirty =
+    (['d-defect', 'e-check', 'f-confirm'].includes(screen) && draftDirty) ||
+    (['project-new', 'project-check'].includes(screen) && projectDirty) ||
+    (screen === 'f-camera' && Boolean(previewUrl || draftPhoto)) ||
+    (['e-record', 'e-transcript'].includes(screen) && transcript.trim() !== '')
+  const confirmDiscard = () => !dirty || window.confirm('Wijzigingen weggooien?')
+
+  // The "‹" button uses the browser history, so it behaves exactly like the browser/swipe back
   const goBack = () => {
-    const previous = history.at(-1) ?? 'home'
-    setHistory((current) => current.slice(0, -1))
-    setScreen(previous)
+    if (history.length > 0) window.history.back()
+    else setScreen('home')
   }
 
   const goHome = () => {
+    if (!confirmDiscard()) return
     setHistory([])
     setScreen('home')
     cancelRecording()
@@ -2344,6 +2355,7 @@ function App() {
   }
 
   const goTab = (requested: Screen) => {
+    if (!confirmDiscard()) return
     const target = allowed(requested)
     if (target === 'd-defect' && !activeInspectionId) {
       openPicker('d-defect', true)
@@ -2376,6 +2388,79 @@ function App() {
     }
     setDefects((current) => current.map((defect) => (defect.suggestedType === suggestion.text && defect.category === suggestion.category && defect.component === suggestion.component ? { ...defect, suggestedType: undefined } : defect)))
   }
+
+  // ---- Browser history: every app screen is a history entry, back goes to the previous app screen ----
+  const navRef = useRef({ screen, history, dirty, editorOpen: false })
+  navRef.current = { screen, history, dirty, editorOpen: Boolean(editor) }
+  const browserDepth = useRef(0) // depth of the browser entry we are on (0 = home)
+  const ignorePops = useRef(0) // popstate events caused by our own history.go()
+
+  useEffect(() => {
+    // Entry "base" sits behind the home screen: going back there never leaves the app (we push home again)
+    if (!(window as unknown as { __rooflowNav?: boolean }).__rooflowNav) {
+      ;(window as unknown as { __rooflowNav?: boolean }).__rooflowNav = true
+      window.history.replaceState({ rf: 'base' }, '')
+      window.history.pushState({ rf: 0 }, '')
+    }
+    const onPop = (event: PopStateEvent) => {
+      const target = (event.state as { rf?: number | 'base' } | null)?.rf
+      if (ignorePops.current > 0) {
+        ignorePops.current--
+        browserDepth.current = typeof target === 'number' ? target : 0
+        return
+      }
+      const now = navRef.current
+      if (typeof target !== 'number') {
+        // Back past the home screen: stay in the app
+        window.history.pushState({ rf: 0 }, '')
+        browserDepth.current = 0
+        if (now.history.length > 0 || now.screen !== 'home') {
+          setHistory([])
+          setScreen('home')
+        }
+        return
+      }
+      const from = browserDepth.current
+      if (target > from) {
+        // Browser "forward" is not used
+        ignorePops.current++
+        window.history.go(from - target)
+        return
+      }
+      if (now.editorOpen) {
+        // An open dialog closes first, the screen stays
+        setEditor(null)
+        ignorePops.current++
+        window.history.go(from - target)
+        return
+      }
+      if (now.dirty && !window.confirm('Wijzigingen weggooien?')) {
+        ignorePops.current++
+        window.history.go(from - target)
+        return
+      }
+      browserDepth.current = target
+      setScreen(now.history[target] ?? 'home')
+      setHistory(now.history.slice(0, target))
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+
+  // The app moved by itself (navigate, tabs, start flows): make the browser history follow
+  useEffect(() => {
+    const depth = history.length
+    const current = browserDepth.current
+    if (depth === current) return
+    if (depth > current) {
+      for (let step = current + 1; step <= depth; step++) window.history.pushState({ rf: step }, '')
+      browserDepth.current = depth
+    } else {
+      ignorePops.current++
+      browserDepth.current = depth
+      window.history.go(depth - current)
+    }
+  }, [history.length])
 
   const finish = (message: string) => {
     if (activeInspectionId) {
@@ -2814,7 +2899,7 @@ function App() {
         </div>
         <div className="tile-grid">
           {tiles.map((tile) => (
-            <button key={tile.title} className={`solution-tile ${tile.tone}`} onClick={() => { setActiveInspectionId(null); navigate(tile.target) }}>
+            <button key={tile.title} className={`solution-tile ${tile.tone}`} onClick={() => { setActiveInspectionId(null); openPicker(tile.target) }}>
               <div className="tile-top">
                 <span className="tile-arrow"><Icon name="chevron" size={18} /></span>
               </div>
@@ -3228,8 +3313,7 @@ function App() {
           <img
             src={showing ?? PHOTO}
             alt={showing ? 'Jouw foto van het gebrek' : 'Voorbeeld van een scheur in een buitenmuur'}
-            onLoad={previewUrl ? (event) => db.reportError(`Foto (tijdelijke melding): ${photoInfo}, preview geladen (${event.currentTarget.naturalWidth}×${event.currentTarget.naturalHeight}).`) : undefined}
-            onError={previewUrl ? () => { setPreviewFailed(true); db.reportError(`Foto (tijdelijke melding): ${photoInfo}, preview kon niet worden geladen (onerror).`) } : undefined}
+            onError={previewUrl ? () => { setPreviewFailed(true); db.reportError(`De foto kon niet worden getoond (${photoInfo}).`) } : undefined}
           />
         )}
         {activeInspection && <div className="camera-location"><Icon name="pin" size={14} /> {activeInspection.name}{draft.roofSection ? ` · ${draft.roofSection}` : ''}</div>}
