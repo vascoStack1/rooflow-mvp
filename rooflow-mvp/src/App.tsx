@@ -15,6 +15,7 @@ type Screen =
   | 'project-check'
   | 'planning-method'
   | 'lists'
+  | 'sync'
   | 'projects'
   | 'start-pick'
   | 'd-inspection'
@@ -1499,7 +1500,7 @@ function AliasListEditor({ items, usageOf, onChange, placeholder }: { items: Lis
   )
 }
 
-function ListsManager({ lists, defects, custom, onChange, onReset, suggestions, onSuggestion }: { lists: ListsData; defects: Defect[]; custom: boolean; onChange: (lists: ListsData) => void; onReset: () => void; suggestions: { id: string; category: string; component: string; text: string }[]; onSuggestion: (suggestion: { category: string; component: string; text: string }, add: boolean) => void }) {
+function ListsManager({ lists, defects, custom, unsynced, onChange, onReset, suggestions, onSuggestion }: { lists: ListsData; defects: Defect[]; custom: boolean; unsynced: boolean; onChange: (lists: ListsData) => void; onReset: () => void; suggestions: { id: string; category: string; component: string; text: string }[]; onSuggestion: (suggestion: { category: string; component: string; text: string }, add: boolean) => void }) {
   const [tab, setTab] = useState<ListsTab>('gebreken')
   const [categoryName, setCategoryName] = useState(DEFAULT_CATEGORY)
   const [componentName, setComponentName] = useState('')
@@ -1644,7 +1645,7 @@ function ListsManager({ lists, defects, custom, onChange, onReset, suggestions, 
       )}
 
       <div className="lists-footer">
-        <small>{custom ? 'Aangepaste lijsten (opgeslagen op dit apparaat).' : 'Standaardlijsten.'}</small>
+        <small>{unsynced ? 'Nog niet gesynchroniseerd met de server (zie Synchronisatie).' : custom ? 'Gedeeld met alle gebruikers.' : 'Standaardlijsten.'}</small>
         <button type="button" className="action-button secondary" disabled={!custom} onClick={() => { if (window.confirm('Alle lijsten terugzetten naar de standaardwaarden? Eigen wijzigingen gaan verloren. Bestaande gebreken blijven staan.')) onReset() }}>Terug naar standaard</button>
       </div>
     </div>
@@ -1764,6 +1765,7 @@ function App() {
   const [sync, setSync] = useState<db.SyncStatus>(db.getStatus())
   const [legacy, setLegacy] = useState<db.LegacyBundle | null>(null)
   const [uploading, setUploading] = useState(false)
+  const [syncing, setSyncing] = useState(false)
   const lastProjects = useRef<Project[] | null>(null)
   const lastDefects = useRef<Defect[] | null>(null)
   const wasOffline = useRef(false)
@@ -1866,8 +1868,6 @@ function App() {
   }
 
   const refreshTable = async (table: db.Table) => {
-    // Changes of our own that are not sent yet must not be overwritten by older server data
-    if (db.pendingCount() > 0) return
     try {
       if (table === 'projects') { const next = await db.listProjects(); lastProjects.current = next; setProjects(next) }
       else if (table === 'defects') { const next = await db.listDefects(); lastDefects.current = next; setDefects(next) }
@@ -1882,11 +1882,14 @@ function App() {
     } catch { /* offline: keep what is on screen */ }
   }
 
+  const hadSession = useRef(false)
   useEffect(() => {
     if (!supabaseConfigured) return
-    if (session) void loadAll()
+    db.setOffice(isOffice)
+    if (session) { hadSession.current = true; void loadAll() }
     else {
-      db.clearCache()
+      // Only after an actual sign-out: at start the session is still being restored, and local data must not be touched
+      if (hadSession.current) db.clearCache()
       lastProjects.current = null
       lastDefects.current = null
       setProjects([])
@@ -1934,21 +1937,38 @@ function App() {
   }, [sync.online, sync.pending])
 
   // Old localStorage data: offer to upload it once
+  // Items that only exist on this device are uploaded automatically (once per start); the button stays as a fallback
+  const autoUploaded = useRef(false)
   useEffect(() => {
-    if (dataState === 'ready') setLegacy(readLegacyBundle())
+    if (dataState !== 'ready') return
+    const bundle = readLegacyBundle()
+    setLegacy(bundle)
+    if (bundle && !autoUploaded.current && sync.online) {
+      autoUploaded.current = true
+      void uploadLocalData(bundle)
+    }
   }, [dataState])
 
-  const uploadLocalData = async () => {
-    if (!legacy) return
+  // Rows that were found on this device only and have now been confirmed by the server
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const count = db.takeSynced()
+      if (count > 0) showToast(`${count} ${count === 1 ? 'item' : 'items'} gesynchroniseerd`)
+    }, 800)
+    return () => window.clearTimeout(timer)
+  }, [sync])
+
+  const uploadLocalData = async (bundle: db.LegacyBundle | null = legacy) => {
+    if (!bundle) return
     setUploading(true)
     try {
-      const result = await db.uploadLegacy(legacy)
+      const result = await db.uploadLegacy(bundle)
       db.clearLegacy()
       setLegacy(null)
       await loadAll()
-      showToast(`Geüpload: ${result.projects} projecten, ${result.defects} gebreken, ${result.appointments} afspraken`)
+      showToast(`${result.projects + result.defects + result.appointments} items gesynchroniseerd (${result.projects} projecten, ${result.defects} gebreken, ${result.appointments} afspraken)`)
     } catch (error) {
-      showToast(`Uploaden mislukt: ${(error as { message?: string })?.message ?? 'geen verbinding'}. Je lokale gegevens zijn bewaard.`)
+      db.reportError(`Lokale gegevens uploaden mislukt: ${(error as { message?: string })?.message ?? 'geen verbinding'}. Je lokale gegevens zijn bewaard; probeer het opnieuw via de knop op het startscherm.`)
     } finally {
       setUploading(false)
     }
@@ -2573,6 +2593,7 @@ function App() {
   const titleByScreen: Partial<Record<Screen, string>> = {
     planning: 'Agenda',
     lists: 'Lijsten beheren',
+    sync: 'Synchronisatie',
     projects: 'Mijn projecten',
     'start-pick': 'Project kiezen',
     'project-detail': 'Project',
@@ -2669,7 +2690,7 @@ function App() {
           <div className="legacy-card">
             <strong>Lokale gegevens gevonden</strong>
             <span>Op dit apparaat staan nog gegevens van vóór de server ({legacy.projects.length} projecten, {legacy.defects.length} gebreken). Upload ze eenmalig, daarna worden ze lokaal gewist.</span>
-            <Button onClick={uploadLocalData} disabled={uploading || !sync.online}>{uploading ? 'Bezig met uploaden…' : 'Lokale gegevens uploaden naar server'}</Button>
+            <Button onClick={() => void uploadLocalData()} disabled={uploading || !sync.online}>{uploading ? 'Bezig met uploaden…' : 'Lokale gegevens uploaden naar server'}</Button>
           </div>
         )}
         <Footer />
@@ -2728,6 +2749,36 @@ function App() {
         <Button variant="secondary" onClick={startProjectVoice}>Opnieuw inspreken</Button>
       </div>
     )
+  } else if (screen === 'sync') {
+    content = (
+      <div className="screen-content sync-screen">
+        <SectionTitle eyebrow="Instellingen" title="Synchronisatie" intro="Wijzigingen worden naar de server gestuurd. Wat niet lukt blijft hier staan en gaat nooit verloren." />
+        <section className="detail-card sync-summary">
+          <div><span>Verbinding</span><strong>{sync.online ? 'Online' : 'Offline'}</strong></div>
+          <div><span>In de wachtrij</span><strong>{sync.pending}</strong></div>
+          <div><span>Mislukt</span><strong>{sync.items.filter((item) => item.error).length}</strong></div>
+        </section>
+        {sync.items.length === 0 ? (
+          <div className="office-empty">Alles is gesynchroniseerd.</div>
+        ) : (
+          <ul className="sync-list">
+            {sync.items.map((item) => (
+              <li key={item.key} className={item.error ? 'is-failed' : ''}>
+                <strong>{item.label}</strong>
+                <small>{item.error ? `Laatste fout (${item.attempts}×): ${item.error}` : 'Wacht op verzending'}</small>
+              </li>
+            ))}
+          </ul>
+        )}
+        <Button icon="send" disabled={syncing} onClick={async () => {
+          setSyncing(true)
+          const left = await db.syncNow()
+          setSyncing(false)
+          showToast(left === 0 ? 'Alles gesynchroniseerd' : `${left} ${left === 1 ? 'wijziging' : 'wijzigingen'} nog niet gesynchroniseerd`)
+        }}>{syncing ? 'Bezig…' : 'Nu synchroniseren'}</Button>
+        <Footer />
+      </div>
+    )
   } else if (screen === 'lists' && !isOffice) {
     content = <div className="screen-content"><SectionTitle title="Geen toegang" intro="Lijsten beheren is alleen voor kantoor." /></div>
   } else if (screen === 'd-office' && !isOffice) {
@@ -2756,7 +2807,7 @@ function App() {
     content = (
       <div className="screen-content lists-screen">
         <SectionTitle eyebrow="Instellingen" title="Lijsten beheren" intro="Pas de keuzelijsten aan. Ze worden gebruikt in de formulieren en bij spraakherkenning." />
-        <ListsManager lists={lists} defects={defects} custom={listsCustom} onChange={changeLists} onReset={resetLists} suggestions={suggestions} onSuggestion={resolveSuggestion} />
+        <ListsManager lists={lists} defects={defects} custom={listsCustom} unsynced={sync.items.some((item) => item.table === 'lists')} onChange={changeLists} onReset={resetLists} suggestions={suggestions} onSuggestion={resolveSuggestion} />
         <Footer />
       </div>
     )
@@ -2851,6 +2902,7 @@ function App() {
     const canFinish = activeInspection && !completedInspections.includes(activeInspection.id)
     const exportButton = <Button variant="dark" icon="send" onClick={exportBaudex} disabled={total === 0}>Export naar Baudex</Button>
     const thumb = (defect: Defect) => <PhotoThumb defect={defect} />
+    const unsyncedBadge = (defect: Defect) => (sync.items.some((item) => item.table === 'defects' && item.id === defect.id) ? <small className="unsynced-badge">Nog niet gesynchroniseerd</small> : null)
     content = (
       <div className="screen-content office">
         <div className="office-title-row">
@@ -2872,7 +2924,7 @@ function App() {
                   <div className="office-table-row" key={defect.id}>
                     {thumb(defect)}
                     <span>{defect.component || '—'}</span>
-                    <span>{defect.defect}{defect.suggestedType && <small className="suggested-badge">Nieuw type voorgesteld: {defect.suggestedType}</small>}</span>
+                    <span>{defect.defect}{defect.suggestedType && <small className="suggested-badge">Nieuw type voorgesteld: {defect.suggestedType}</small>}{unsyncedBadge(defect)}</span>
                     <span>{defect.action || '—'}</span>
                     <span>{fmtSize(defect)}</span>
                     <span>{defectProps(defect) || '—'}</span>
@@ -2896,7 +2948,7 @@ function App() {
                       <strong className="or-comp">{defect.component || '—'}</strong>
                       <button className={`status-button ${statusClass(defect.status)}`} onClick={() => cycleStatus(defect.id)}>{defect.status}</button>
                     </div>
-                    <div className="or-defect">{defect.defect}{defect.suggestedType && <small className="suggested-badge">Nieuw type voorgesteld: {defect.suggestedType}</small>}</div>
+                    <div className="or-defect">{defect.defect}{defect.suggestedType && <small className="suggested-badge">Nieuw type voorgesteld: {defect.suggestedType}</small>}{unsyncedBadge(defect)}</div>
                     <div className="or-meta">{[defect.action, fmtSize(defect), defect.count ? `${defect.count}×` : '', defectProps(defect)].filter((part) => part && part !== '—').join(' · ')}</div>
                     {defect.note && <div className="office-note-line">{defect.note}</div>}
                   </div>
@@ -3260,9 +3312,10 @@ function App() {
           {screen !== 'home' && <Header onBack={goBack} onHome={goHome} onLogout={logout} onSettings={isOffice ? () => navigate('lists') : undefined} label={titleByScreen[screen] ?? ''} user={`${session.name} · ${session.role}`} logo={!(deviceMode === 'ipad' && !isPlanningScreen)} />}
           <div className="screen-slide" key={screen}>{content}</div>
         </div>
-        {(!sync.online || sync.error) && (
+        {(!sync.online || sync.error || sync.pending > 0) && (
           <div className={`sync-banner ${sync.error ? 'is-error' : ''}`} role="alert">
-            <span>{sync.error || `Offline – wijzigingen worden later opgeslagen${sync.pending ? ` (${sync.pending} wachtend)` : ''}`}</span>
+            <span>{sync.error || (sync.online ? `${sync.pending} ${sync.pending === 1 ? 'wijziging wacht' : 'wijzigingen wachten'} op synchronisatie` : `Offline – wijzigingen worden later opgeslagen${sync.pending ? ` (${sync.pending} wachtend)` : ''}`)}</span>
+            {screen !== 'sync' && <button type="button" onClick={() => navigate('sync')}>Details</button>}
             {sync.error && <button type="button" onClick={db.clearError}>OK</button>}
           </div>
         )}
