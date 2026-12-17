@@ -7,7 +7,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { createHash, timingSafeEqual } from 'node:crypto'
 
-type Req = { method?: string; url?: string; headers: Record<string, string | string[] | undefined> }
+type Req = { method?: string; url?: string; query?: Record<string, string | string[] | undefined>; headers: Record<string, string | string[] | undefined> }
 type Res = { statusCode: number; setHeader(name: string, value: string | number): unknown; end(body?: string): unknown }
 type Row = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -139,9 +139,14 @@ function defectOut(row: Row, photoUrls: Map<string, string>) {
 // Endpoints
 // ---------------------------------------------------------------------------------------------
 
+function includeAll(params: URLSearchParams): boolean {
+  const value = (params.get('include') ?? '').trim().toLowerCase()
+  if (value && value !== 'all') throw new ParamError("Parameter 'include' kent alleen de waarde 'all'.")
+  return value === 'all'
+}
+
 async function listInspections(client: SupabaseClient, params: URLSearchParams, res: Res) {
-  const all = params.get('include') === 'all'
-  if (params.get('include') && !all) throw new ParamError("Parameter 'include' kent alleen de waarde 'all'.")
+  const all = includeAll(params)
   const limit = intParam(params, 'limit', DEFAULT_LIMIT, 1, MAX_LIMIT)
   const offset = intParam(params, 'offset', 0, 0, 1_000_000)
   const date = dateParam(params, 'date')
@@ -182,15 +187,17 @@ async function listInspections(client: SupabaseClient, params: URLSearchParams, 
   })
 }
 
-async function getInspection(client: SupabaseClient, id: string, params: URLSearchParams, res: Res) {
-  const all = params.get('include') === 'all'
-  if (params.get('include') && !all) throw new ParamError("Parameter 'include' kent alleen de waarde 'all'.")
-  if (!UUID.test(id)) throw new ParamError("De id van een inspectie is een UUID.")
+async function getInspection(client: SupabaseClient, rawId: string, params: URLSearchParams, res: Res) {
+  const all = includeAll(params)
+  if (!UUID.test(rawId)) throw new ParamError("De id van een inspectie is een UUID.")
+  const id = rawId.toLowerCase()
 
+  // include=all lifts the status filter: also inspections without defects and with defects that are not final
   const { data: project, error } = await client.from('inspection_overview').select('*').eq('id', id).maybeSingle()
   if (error) throw error
-  if (!project || (!all && project.status !== 'definitief')) {
-    return fail(res, 404, 'not_found', 'Inspectie niet gevonden of nog niet definitief. Gebruik ?include=all voor niet-definitieve inspecties.')
+  if (!project) return fail(res, 404, 'not_found', 'Inspectie niet gevonden.')
+  if (!all && project.status !== 'definitief') {
+    return fail(res, 404, 'not_found', 'Deze inspectie is nog niet definitief. Gebruik ?include=all voor niet-definitieve inspecties.')
   }
 
   const sections = await client.from('roof_sections').select('id,name,position').eq('project_id', id).order('position')
@@ -261,8 +268,16 @@ export async function handle(req: Req, res: Res, deps: { client?: SupabaseClient
 
     if (req.method !== 'GET') return fail(res, 405, 'method_not_allowed', 'Alleen GET is toegestaan.', { Allow: 'GET' })
 
+    // Route: normally from the URL path. On Vercel the catch-all also hands the path segments (and the query) over in
+    // req.query, which is used when the URL does not carry them (for instance after a rewrite to the function).
     const url = new URL(req.url ?? '/', 'http://localhost')
-    const segments = url.pathname.replace(/^\/api\/v1\/?/, '').split('/').filter(Boolean).map((part) => decodeURIComponent(part))
+    const fromUrl = url.pathname.replace(/^\/api\/v1\/?/, '').split('/').filter(Boolean).map((part) => decodeURIComponent(part))
+    const queryPath = req.query?.path
+    const fromQuery = (Array.isArray(queryPath) ? queryPath : typeof queryPath === 'string' ? queryPath.split('/') : []).filter(Boolean)
+    const segments = fromUrl[0] === 'inspections' || !fromQuery.length ? fromUrl : fromQuery
+    for (const [name, value] of Object.entries(req.query ?? {})) {
+      if (name !== 'path' && value !== undefined && !url.searchParams.has(name)) url.searchParams.set(name, Array.isArray(value) ? value[0] : value)
+    }
     if (segments[0] !== 'inspections' || segments.length > 2) return fail(res, 404, 'not_found', 'Onbekend endpoint. Beschikbaar: /api/v1/inspections en /api/v1/inspections/{id}.')
 
     let client = deps.client

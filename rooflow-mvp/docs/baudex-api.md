@@ -84,6 +84,13 @@ curl -s "https://<jouw-vercel-domein>/api/v1/inspections?from=2026-01-01&address
 Eén inspectie met dakvlakken en alle gebreken. `id` is de UUID uit de lijst. Parameter: `include=all` (zie boven). Een inspectie die
 niet bestaat, of die niet definitief is zonder `include=all`, geeft `404`.
 
+Met `include=all` geeft het detail ook inspecties zonder gebreken (status `open`, lege `dakvlakken`) en gebreken die nog niet definitief zijn. Elke `id` uit de
+lijst met `include=all` is dus ook op te halen met `include=all`. De `404` zegt in `error.message` of de inspectie niet bestaat of nog niet definitief is.
+
+```bash
+curl -s "https://<jouw-vercel-domein>/api/v1/inspections/<id>?include=all" -H "Authorization: Bearer $BAUDEX_API_KEY"
+```
+
 ```bash
 curl -s "https://<jouw-vercel-domein>/api/v1/inspections/11111111-1111-4111-8111-111111111111" \
   -H "Authorization: Bearer $BAUDEX_API_KEY"

@@ -52,13 +52,13 @@ function fakeClient(): any {
   }
 }
 
-async function call(path: string, opts: { key?: string | null; method?: string; header?: string } = {}) {
+async function call(path: string, opts: { key?: string | null; method?: string; header?: string; query?: Record<string, string | string[]> } = {}) {
   const headers: Record<string, string> = {}
   const key = opts.key === undefined ? KEY : opts.key
   if (opts.header) headers.authorization = opts.header
   else if (key) headers.authorization = `Bearer ${key}`
   const res: any = { statusCode: 0, headers: {} as Record<string, any>, body: '', setHeader(n: string, v: any) { this.headers[n.toLowerCase()] = v }, end(b?: string) { this.body = b ?? '' } }
-  await handle({ method: opts.method ?? 'GET', url: path, headers }, res, { client: fakeClient() })
+  await handle({ method: opts.method ?? 'GET', url: path, query: opts.query, headers }, res, { client: fakeClient() })
   return { status: res.statusCode, headers: res.headers, json: res.body ? JSON.parse(res.body) : null }
 }
 
@@ -112,6 +112,17 @@ check('measures oppervlakte + material/brand + suggestion', plooi.afmetingen.typ
 check('signed photo url', lk.foto_url === `https://signed.example/${P1}/d1.jpg?token=abc` && plooi.foto_url === null, lk.foto_url)
 r = await call(`/api/v1/inspections/${P2}`); check('non-definitief detail -> 404 by default', r.status === 404 && r.json.error.code === 'not_found', r.json)
 r = await call(`/api/v1/inspections/${P2}?include=all`); check('include=all detail', r.status === 200 && r.json.data.dakvlakken[0].gebreken.length === 1 && r.json.data.dakvlakken[0].gebreken[0].afmetingen.type === 'geen', r.json)
+// include=all: every inspection from the list can be fetched, also without defects or with defects that are not final
+r = await call('/api/v1/inspections?include=all')
+for (const item of r.json.data) {
+  const one = await call(`/api/v1/inspections/${item.id}?include=all`)
+  check(`include=all: list id ${item.id.slice(0, 4)} (${item.status}) has a detail`, one.status === 200 && one.json.data.id === item.id, one.json)
+}
+r = await call(`/api/v1/inspections/${P3}?include=all`); check('open inspection without defects: 200, empty roof sections', r.status === 200 && r.json.data.status === 'open' && r.json.data.aantal_gebreken === 0 && r.json.data.dakvlakken.length === 0, r.json)
+r = await call(`/api/v1/inspections/${P3}`); check('open inspection without include -> 404 not_found (not final)', r.status === 404 && r.json.error.code === 'not_found' && /definitief/.test(r.json.error.message), r.json)
+r = await call(`/api/v1/inspections/${P3.toUpperCase()}?include=ALL`); check('uppercase id and include=ALL work', r.status === 200, r.json)
+r = await call(`/api/v1/inspections/${P3}/?include=all`); check('trailing slash works', r.status === 200, r.json)
+r = await call('/api/v1/[...path]?path=inspections&path=' + P3 + '&include=all', { query: { path: ['inspections', P3], include: 'all' } }); check('path and include from req.query (Vercel catch-all)', r.status === 200 && r.json.data.id === P3, r.json)
 r = await call('/api/v1/inspections/not-a-uuid'); check('bad id -> 400', r.status === 400, r.json)
 r = await call('/api/v1/inspections/99999999-9999-4999-8999-999999999999'); check('unknown id -> 404', r.status === 404, r.json)
 
