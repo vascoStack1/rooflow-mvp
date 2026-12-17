@@ -1,6 +1,8 @@
 // Run with: npm run test:api
-// Tests the Baudex API handler (api/v1/[...path].ts) against an in-memory fake of the Supabase client.
-import handler, { handle } from '../api/v1/[...path].ts'
+// Tests the Baudex API handlers (api/v1/inspections/index.ts, api/v1/inspections/[id].ts, shared logic in api/_lib/baudex.ts) against an in-memory fake of the Supabase client.
+import list from '../api/v1/inspections/index.ts'
+import detail from '../api/v1/inspections/[id].ts'
+import { handle } from '../api/_lib/baudex.ts'
 
 process.env.BAUDEX_API_KEYS = 'test-key-one,test-key-two'
 const KEY = 'test-key-one'
@@ -58,7 +60,12 @@ async function call(path: string, opts: { key?: string | null; method?: string; 
   if (opts.header) headers.authorization = opts.header
   else if (key) headers.authorization = `Bearer ${key}`
   const res: any = { statusCode: 0, headers: {} as Record<string, any>, body: '', setHeader(n: string, v: any) { this.headers[n.toLowerCase()] = v }, end(b?: string) { this.body = b ?? '' } }
-  await handle({ method: opts.method ?? 'GET', url: path, query: opts.query, headers }, res, { client: fakeClient() })
+  // Mimics the dispatch of Vercel: /inspections -> index.ts (list), /inspections/<id> -> [id].ts (detail, id in req.query)
+  const pathname = path.split('?')[0].replace(/\/$/, '')
+  const detailId = /^\/api\/v1\/inspections\/([^/]+)$/.exec(pathname)?.[1]
+  const route = pathname === '/api/v1/inspections' ? 'list' : detailId ? 'detail' : undefined
+  const query = opts.query ?? (detailId ? { id: decodeURIComponent(detailId) } : undefined)
+  await handle({ method: opts.method ?? 'GET', url: path, query, headers }, res, { client: fakeClient(), route })
   return { status: res.statusCode, headers: res.headers, json: res.body ? JSON.parse(res.body) : null }
 }
 
@@ -69,7 +76,14 @@ const check = (name: string, ok: boolean, detail?: unknown) => {
 }
 
 // authentication
-check('default export is the handler', handler === handle, typeof handler)
+const bare = async (fn: (req: any, res: any) => unknown, url: string) => {
+  const res: any = { statusCode: 0, headers: {} as Record<string, any>, body: '', setHeader(n: string, v: any) { this.headers[n.toLowerCase()] = v }, end(b?: string) { this.body = b ?? '' } }
+  await fn({ method: 'GET', url, query: undefined, headers: {} }, res)
+  return res
+}
+check('index.ts without key -> 401', (await bare(list, '/api/v1/inspections')).statusCode === 401)
+check('[id].ts without key -> 401', (await bare(detail, `/api/v1/inspections/${P1}`)).statusCode === 401)
+check('function files export a handler', typeof list === 'function' && typeof detail === 'function', [typeof list, typeof detail])
 let r = await call('/api/v1/inspections', { key: null }); check('no key -> 401', r.status === 401 && r.json.error.code === 'unauthorized', r)
 r = await call('/api/v1/inspections', { key: 'wrong' }); check('wrong key -> 401', r.status === 401, r)
 r = await call('/api/v1/inspections', { header: 'Basic abc' }); check('non-bearer -> 401', r.status === 401, r)
@@ -122,7 +136,7 @@ r = await call(`/api/v1/inspections/${P3}?include=all`); check('open inspection 
 r = await call(`/api/v1/inspections/${P3}`); check('open inspection without include -> 404 not_found (not final)', r.status === 404 && r.json.error.code === 'not_found' && /definitief/.test(r.json.error.message), r.json)
 r = await call(`/api/v1/inspections/${P3.toUpperCase()}?include=ALL`); check('uppercase id and include=ALL work', r.status === 200, r.json)
 r = await call(`/api/v1/inspections/${P3}/?include=all`); check('trailing slash works', r.status === 200, r.json)
-r = await call('/api/v1/[...path]?path=inspections&path=' + P3 + '&include=all', { query: { path: ['inspections', P3], include: 'all' } }); check('path and include from req.query (Vercel catch-all)', r.status === 200 && r.json.data.id === P3, r.json)
+r = await call('/api/v1/inspections/x?include=all', { query: { id: P3, include: 'all' } }); check('id and include from req.query (Vercel [id].ts)', r.status === 200 && r.json.data.id === P3, r.json)
 r = await call('/api/v1/inspections/not-a-uuid'); check('bad id -> 400', r.status === 400, r.json)
 r = await call('/api/v1/inspections/99999999-9999-4999-8999-999999999999'); check('unknown id -> 404', r.status === 404, r.json)
 

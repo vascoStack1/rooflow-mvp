@@ -1,5 +1,6 @@
 // Read-only API for Baudex (Active Collective): GET /api/v1/inspections and GET /api/v1/inspections/{id}.
-// One function for the whole /api/v1 tree (catch-all route), so it needs no imports from other project files.
+// Shared logic for the two functions api/v1/inspections/index.ts (list) and api/v1/inspections/[id].ts (detail).
+// This folder starts with an underscore, so Vercel does not publish it as a route.
 // Documentation: docs/baudex-api.md and openapi.yaml.
 //
 // Environment variables (Vercel, never VITE_-prefixed, never in the frontend):
@@ -254,7 +255,11 @@ async function getInspection(client: SupabaseClient, rawId: string, params: URLS
 // Entry point
 // ---------------------------------------------------------------------------------------------
 
-export async function handle(req: Req, res: Res, deps: { client?: SupabaseClient; now?: () => number } = {}) {
+export type Route = 'list' | 'detail'
+export type { Req, Res }
+
+// route: set by the two function files. Without it (tests) the route is taken from the URL path.
+export async function handle(req: Req, res: Res, deps: { client?: SupabaseClient; now?: () => number; route?: Route } = {}) {
   try {
     const keyId = authenticate(req)
     if (!keyId) return fail(res, 401, 'unauthorized', "Ongeldige of ontbrekende API-sleutel. Stuur de header 'Authorization: Bearer <sleutel>'.", { 'WWW-Authenticate': 'Bearer' })
@@ -268,15 +273,23 @@ export async function handle(req: Req, res: Res, deps: { client?: SupabaseClient
 
     if (req.method !== 'GET') return fail(res, 405, 'method_not_allowed', 'Alleen GET is toegestaan.', { Allow: 'GET' })
 
-    // Route: normally from the URL path. On Vercel the catch-all also hands the path segments (and the query) over in
-    // req.query, which is used when the URL does not carry them (for instance after a rewrite to the function).
     const url = new URL(req.url ?? '/', 'http://localhost')
-    const fromUrl = url.pathname.replace(/^\/api\/v1\/?/, '').split('/').filter(Boolean).map((part) => decodeURIComponent(part))
-    const queryPath = req.query?.path
-    const fromQuery = (Array.isArray(queryPath) ? queryPath : typeof queryPath === 'string' ? queryPath.split('/') : []).filter(Boolean)
-    const segments = fromUrl[0] === 'inspections' || !fromQuery.length ? fromUrl : fromQuery
+    const queryValue = (name: string) => {
+      const value = req.query?.[name]
+      return Array.isArray(value) ? value[0] : value
+    }
+    let segments: string[]
+    if (deps.route === 'list') segments = ['inspections']
+    else if (deps.route === 'detail') {
+      // The id is the dynamic segment [id]: req.query.id on Vercel, else the last part of the path
+      const last = url.pathname.split('/').filter(Boolean).pop()
+      segments = ['inspections', queryValue('id') ?? decodeURIComponent(last ?? '')]
+    } else {
+      const fromUrl = url.pathname.replace(/^\/api\/v1\/?/, '').split('/').filter(Boolean).map((part) => decodeURIComponent(part))
+      segments = fromUrl
+    }
     for (const [name, value] of Object.entries(req.query ?? {})) {
-      if (name !== 'path' && value !== undefined && !url.searchParams.has(name)) url.searchParams.set(name, Array.isArray(value) ? value[0] : value)
+      if (name !== 'path' && name !== 'id' && value !== undefined && !url.searchParams.has(name)) url.searchParams.set(name, Array.isArray(value) ? value[0] : value)
     }
     if (segments[0] !== 'inspections' || segments.length > 2) return fail(res, 404, 'not_found', 'Onbekend endpoint. Beschikbaar: /api/v1/inspections en /api/v1/inspections/{id}.')
 

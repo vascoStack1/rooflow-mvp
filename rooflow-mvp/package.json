@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "format": "oxfmt",
     "test:recognize": "node scripts/test-recognize.ts",
-    "test:api": "node scripts/test-api.ts",
+    "test:api": "node --import ./scripts/ts-resolve.mjs scripts/test-api.ts",
     "test:speech": "node scripts/test-speech.ts"
   },
   "dependencies": {
