@@ -2205,3 +2205,21 @@ a:hover { color: var(--accent); }
 .sync-list li.is-failed { border-color: var(--danger, #b42318); }
 .sync-list small { color: var(--muted-text); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
 .sync-list li.is-failed small { color: var(--danger, #b42318); }
+
+/* Verplichte velden op de controleschermen */
+.choice-section.is-missing { border: 2px solid var(--danger, #b42318); }
+.field-required { margin-left: 8px; padding: 1px 8px; color: #fff; font-size: 12px; font-weight: 700; background: var(--danger, #b42318); border-radius: 10px; }
+.action-button.is-blocked, .action-button.primary.is-blocked { color: #fff; background: var(--danger, #b42318); border-color: var(--danger, #b42318); cursor: pointer; }
+.missing-dot { display: inline-grid; place-items: center; min-width: 22px; height: 22px; margin-right: 8px; padding: 0 6px; color: #fff; font-size: 12px; font-weight: 700; line-height: 1; background: var(--danger, #b42318); border-radius: 11px; vertical-align: middle; }
+.batch-card.has-missing { border-color: var(--danger, #b42318); }
+
+/* Microfoonknop: duidelijk zichtbaar wanneer hij luistert */
+.mic-button.starting { color: var(--primary); background: var(--warning); }
+.mic-button.listening { color: #fff; background: #c0392b; box-shadow: 0 0 0 6px rgba(192, 57, 43, .25); }
+.mic-button.listening span { border-color: #c0392b; animation: pulse 1.2s ease-out infinite; }
+.speech-status.is-listening { border-color: #c0392b; }
+.speech-status.is-listening strong { color: #c0392b; }
+.hold-label { font-size: 14px; }
+.voice-new-project { min-height: 60px; font-size: 18px; }
+
+.choice-title .field-required { color: #fff; font-size: 12px; }

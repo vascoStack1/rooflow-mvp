@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { supabase, supabaseConfigured } from './lib/supabase'
 import gebrekenData from './data/gebreken.json'
@@ -274,6 +274,16 @@ function loadView(): ViewMode {
   return typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches ? 'ipad' : 'phone'
 }
 
+/** Save button that stays visible but turns red while required fields are empty; a tap then jumps to the first empty field. */
+function SaveButton({ missing, label, onSave, onBlocked }: { missing: number; label: string; onSave: () => void; onBlocked?: () => void }) {
+  if (missing === 0) return <Button icon="check" onClick={onSave}>{label}</Button>
+  return (
+    <button type="button" className="action-button primary is-blocked" aria-disabled="true" onClick={() => { onBlocked?.(); window.setTimeout(() => focusFirstMissing(), 50) }}>
+      Nog {missing} {missing === 1 ? 'veld' : 'velden'} invullen
+    </button>
+  )
+}
+
 function DeviceToggle({ value, onChange }: { value: ViewMode; onChange: (view: ViewMode) => void }) {
   return (
     <div className="device-toggle" aria-label="Kies apparaatweergave">
@@ -458,6 +468,21 @@ function fileToDataUrl(file: File): Promise<string> {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
+const IS_IOS = typeof navigator !== 'undefined' && (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
+
+// The real reason in words a roofer can act on; the raw code stays in brackets
+function speechErrorText(code: string, message?: string): string {
+  const reasons: Record<string, string> = {
+    'not-allowed': 'Geen toestemming voor de microfoon of spraakherkenning. Sta dit toe bij Instellingen › Safari › Microfoon en bij Instellingen › Privacy en beveiliging › Spraakherkenning, en probeer opnieuw.',
+    'service-not-allowed': 'Spraakherkenning staat uit op dit apparaat. Zet Dicteren aan (Instellingen › Algemeen › Toetsenbord › Dicteren) en Siri, en probeer opnieuw.',
+    'audio-capture': 'Er is geen microfoon beschikbaar of een andere app gebruikt hem.',
+    network: 'Spraakherkenning heeft internet nodig en kon de server niet bereiken.',
+    'language-not-supported': 'Nederlands wordt voor spraakherkenning niet ondersteund op dit apparaat.',
+    'bad-grammar': 'Spraakherkenning kreeg een ongeldige instelling.',
+  }
+  return `Spraakherkenning: ${reasons[code] ?? 'er ging iets mis.'} [${code}${message ? `: ${message}` : ''}]`
+}
+
 const SpeechRec: any = typeof window !== 'undefined' ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition : undefined
 
 function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
@@ -804,11 +829,42 @@ function withComponent(draft: Draft, component: string): Draft {
 
 type PickProps = { draft: Draft; onChange: (draft: Draft) => void; ctx: FieldCtx }
 
+// Required fields of a defect. On the check screens the empty ones are marked red with "Verplicht".
+type MissingKey = 'roofSection' | 'component' | 'defect' | 'size' | 'width'
+function missingKeys(draft: Draft): MissingKey[] {
+  const missing: MissingKey[] = []
+  if (!draft.roofSection.trim()) missing.push('roofSection')
+  if (!draft.component) missing.push('component')
+  if (!draft.defect.trim()) missing.push('defect')
+  const kind = draft.component ? afmetingOf(draft.category, draft.component) : 'geen'
+  if (kind !== 'geen') {
+    if (!(parseNum(draft.size) > 0)) missing.push('size')
+    if (kind === 'lxb' && !(parseNum(draft.width) > 0)) missing.push('width')
+  }
+  return missing
+}
+const MissingContext = createContext<MissingKey[]>([])
+const useMissing = (...keys: MissingKey[]) => {
+  const missing = useContext(MissingContext)
+  return keys.some((key) => missing.includes(key))
+}
+const RequiredTag = () => <span className="field-required" role="alert">Verplicht</span>
+
+/** Scrolls to the first empty required field (inside `root`, else the whole page) and puts the focus there. */
+function focusFirstMissing(root: ParentNode = document) {
+  const target = root.querySelector<HTMLElement>('[data-missing="true"]')
+  if (!target) return
+  target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  const field = target.querySelector<HTMLElement>('input, select, textarea, button')
+  window.setTimeout(() => field?.focus({ preventScroll: true }), 250)
+}
+
 function SectionPick({ draft, onChange, ctx }: PickProps) {
+  const missingSection = useMissing('roofSection')
   if (!ctx.sections) {
     return (
-      <div className="choice-section">
-        <label className="choice-title" htmlFor="draft-section"><Icon name="roof" size={19} /> Dakvlak <span>*</span></label>
+      <div className={`choice-section ${missingSection ? 'is-missing' : ''}`} data-missing={missingSection || undefined}>
+        <label className="choice-title" htmlFor="draft-section"><Icon name="roof" size={19} /> Dakvlak <span>*</span>{missingSection && <RequiredTag />}</label>
         <div className="measure-input">
           <input id="draft-section" value={draft.roofSection} onChange={(event) => onChange({ ...draft, roofSection: event.target.value })} placeholder="Dakvlak 1" />
         </div>
@@ -817,8 +873,8 @@ function SectionPick({ draft, onChange, ctx }: PickProps) {
   }
   const isNew = Boolean(draft.roofSection) && !ctx.sections.includes(draft.roofSection)
   return (
-    <div className="choice-section">
-      <div className="choice-title"><Icon name="roof" size={19} /> Dakvlak <span>*</span></div>
+    <div className={`choice-section ${missingSection ? 'is-missing' : ''}`} data-missing={missingSection || undefined}>
+      <div className="choice-title"><Icon name="roof" size={19} /> Dakvlak <span>*</span>{missingSection && <RequiredTag />}</div>
       <ChipGroup options={isNew ? [...ctx.sections, draft.roofSection] : ctx.sections} value={draft.roofSection} onChange={(roofSection) => onChange({ ...draft, roofSection })} />
       {isNew && <div className="field-note">“{draft.roofSection}” is nieuw en wordt aan het project toegevoegd.</div>}
       {!draft.roofSection && <div className="field-note">Kies het dakvlak waar het gebrek zit.</div>}
@@ -836,9 +892,10 @@ function CategoryPick({ draft, onChange }: Omit<PickProps, 'ctx'>) {
 }
 
 function ComponentPick({ draft, onChange }: Omit<PickProps, 'ctx'>) {
+  const missing = useMissing('component')
   return (
-    <div className="choice-section">
-      <div className="choice-title"><Icon name="building" size={19} /> Onderdeel <span>*</span></div>
+    <div className={`choice-section ${missing ? 'is-missing' : ''}`} data-missing={missing || undefined}>
+      <div className="choice-title"><Icon name="building" size={19} /> Onderdeel <span>*</span>{missing && <RequiredTag />}</div>
       <ChipGroup options={categoryOf(draft.category).onderdelen.map((item) => item.label)} value={draft.component} onChange={(component) => onChange(withComponent(draft, component))} />
     </div>
   )
@@ -849,9 +906,10 @@ function DefectPick({ draft, onChange, ctx }: PickProps) {
   const options = defectOptions(draft.category, draft.component)
   const isOwnText = Boolean(draft.defect) && !options.includes(draft.defect)
   const showInput = isOwnText || (other && !options.includes(draft.defect))
+  const missing = useMissing('defect')
   return (
-    <div className="choice-section">
-      <label className="choice-title" htmlFor="draft-defect"><Icon name="warning" size={19} /> Gebrek <span>*</span></label>
+    <div className={`choice-section ${missing ? 'is-missing' : ''}`} data-missing={missing || undefined}>
+      <label className="choice-title" htmlFor="draft-defect"><Icon name="warning" size={19} /> Gebrek <span>*</span>{missing && <RequiredTag />}</label>
       {ctx.unknownType && !draft.defect && (
         <div className="unknown-type" role="alert">
           <strong>Onbekend type: ‘{ctx.unknownType}’</strong>
@@ -903,9 +961,14 @@ function MeasureField({ draft, onChange }: Omit<PickProps, 'ctx'>) {
   if (!draft.component) return null
   const kind = afmetingOf(draft.category, draft.component)
   if (kind === 'geen') return null
+  return <MeasureBody draft={draft} onChange={onChange} kind={kind} />
+}
+
+function MeasureBody({ draft, onChange, kind }: Omit<PickProps, 'ctx'> & { kind: Afmeting }) {
+  const missing = useMissing('size', 'width')
   return (
-    <div className="choice-section">
-      <div className="choice-title"><Icon name="ruler" size={19} /> Afmetingen <span>*</span></div>
+    <div className={`choice-section ${missing ? 'is-missing' : ''}`} data-missing={missing || undefined}>
+      <div className="choice-title"><Icon name="ruler" size={19} /> Afmetingen <span>*</span>{missing && <RequiredTag />}</div>
       {kind === 'lxb' ? (
         <div className="measure-row">
           <div className="measure-lxb">
@@ -1004,9 +1067,9 @@ function PhotoField({ ctx }: { ctx: FieldCtx }) {
   )
 }
 
-function DraftFields({ draft, onChange, ctx }: PickProps) {
+function DraftFields({ draft, onChange, ctx, mark = false }: PickProps & { mark?: boolean }) {
   return (
-    <>
+    <MissingContext.Provider value={mark ? missingKeys(draft) : []}>
       <SectionPick draft={draft} onChange={onChange} ctx={ctx} />
       <CategoryPick draft={draft} onChange={onChange} />
       <ComponentPick draft={draft} onChange={onChange} />
@@ -1026,7 +1089,7 @@ function DraftFields({ draft, onChange, ctx }: PickProps) {
         <textarea id="draft-note" className="transcript-edit" rows={3} value={draft.note} onChange={(event) => onChange({ ...draft, note: event.target.value })} placeholder="Wat niet in een vast veld past" />
       </div>
       <PhotoField ctx={ctx} />
-    </>
+    </MissingContext.Provider>
   )
 }
 
@@ -1766,6 +1829,7 @@ function App() {
   const [legacy, setLegacy] = useState<db.LegacyBundle | null>(null)
   const [uploading, setUploading] = useState(false)
   const [syncing, setSyncing] = useState(false)
+  const [tried, setTried] = useState(false)
   const lastProjects = useRef<Project[] | null>(null)
   const lastDefects = useRef<Defect[] | null>(null)
   const wasOffline = useRef(false)
@@ -1799,6 +1863,8 @@ function App() {
   const [transcript, setTranscript] = useState('')
   const [speechNote, setSpeechNote] = useState('')
   const [recording, setRecording] = useState(false)
+  // true only when the browser really reports that it is listening (onstart): the button shows the difference
+  const [listening, setListening] = useState(false)
   const [seconds, setSeconds] = useState(0)
   const timerRef = useRef<number | null>(null)
   const recognitionRef = useRef<any>(null) // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -2020,16 +2086,16 @@ function App() {
     setScreen(target)
   }
 
-  const navigate = (requested: Screen) => {
+  const navigate = (requested: Screen, options: { skipFlowSetup?: boolean } = {}) => {
     const next = allowed(requested)
     const flowOf = (s: Screen) => (/^[def]-/.test(s) ? s[0] : 'x')
     const entry: Partial<Record<Screen, string>> = { 'd-defect': 'd', 'e-record': 'e', 'f-camera': 'f' }
     // Photo, voice and fixed fields always belong to a project and a roof section: choose them first
-    if (entry[next] && flowOf(screen) !== entry[next] && !activeInspectionId) {
+    if (!options.skipFlowSetup && entry[next] && flowOf(screen) !== entry[next] && !activeInspectionId) {
       openPicker(next)
       return
     }
-    if (entry[next] && flowOf(screen) !== entry[next]) {
+    if (!options.skipFlowSetup && entry[next] && flowOf(screen) !== entry[next]) {
       resetDraft()
       if (next === 'e-record') setVoiceMode('defect')
     }
@@ -2313,9 +2379,11 @@ function App() {
     navigate('project-new')
   }
 
+  // Recording project details needs no project or roof section yet, so the "choose a project" step is skipped
   const startProjectVoice = () => {
-    navigate('e-record')
+    resetDraft()
     setVoiceMode('project')
+    navigate('e-record', { skipFlowSetup: true })
   }
 
   const saveProject = () => {
@@ -2324,9 +2392,14 @@ function App() {
     setProjectDraft(EMPTY_PROJECT_DRAFT)
     setTranscript('')
     setSelectedProjectId(project.id)
+    setVoiceMode('defect')
     if (startTarget) {
+      // Back in the start flow: choose the roof section next, then on to the defects
       showToast('Project opgeslagen')
-      beginFlow(startTarget, project.id, project.roofSections[0].name)
+      setPick({ target: startTarget, projectId: project.id, section: project.roofSections[0].name })
+      setStartTarget(null)
+      setHistory((current) => current.filter((item) => !/^(start-pick|project-new|project-check|e-)/.test(item)))
+      setScreen('start-pick')
       return
     }
     setHistory((current) => current.filter((item) => !/^(project-new|project-check|e-)/.test(item)))
@@ -2383,30 +2456,62 @@ function App() {
     timerRef.current = null
   }
 
+  const startWatchRef = useRef<number | null>(null)
+  const restartsRef = useRef<number[]>([])
+  const clearStartWatch = () => {
+    if (startWatchRef.current) window.clearTimeout(startWatchRef.current)
+    startWatchRef.current = null
+  }
+
+  // Stops the recording after a problem and shows the real reason (error bar and note under the button)
+  const failRecording = (message: string) => {
+    isRecordingRef.current = false
+    clearStartWatch()
+    setRecording(false)
+    setListening(false)
+    stopTimer()
+    setSpeechNote(message)
+    db.reportError(message)
+  }
+
   const createRecognition = () => {
     const rec = new SpeechRec()
     rec.lang = 'nl-NL'
-    rec.continuous = true
+    // iOS Safari does not keep a continuous session open: one phrase per session, restarted in onend
+    rec.continuous = !IS_IOS
     rec.interimResults = true
+    rec.maxAlternatives = 1
+    rec.onaudiostart = () => clearStartWatch()
+    rec.onstart = () => {
+      clearStartWatch()
+      if (isRecordingRef.current) setListening(true)
+    }
     rec.onresult = (e: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
       if (!isRecordingRef.current) return
+      restartsRef.current = []
       let text = ''
       for (let i = 0; i < e.results.length; i++) text += e.results[i][0].transcript + ' '
       sessionRef.current = text.trim()
       setTranscript(joinText(committedRef.current, sessionRef.current))
     }
     rec.onerror = (e: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+      // "no-speech" and "aborted" are normal when a session ends by itself; onend starts the next one
       if (e.error === 'no-speech' || e.error === 'aborted') return
-      setSpeechNote(`Fout: ${e.error}${e.message ? ` (${e.message})` : ''}`)
-      isRecordingRef.current = false
-      setRecording(false)
-      stopTimer()
+      failRecording(speechErrorText(String(e.error), e.message))
     }
     rec.onend = () => {
       if (!isRecordingRef.current) return
-      // Safari ends the session after a short pause: keep the text and restart right away.
+      // The session ended by itself (Safari does this after a short pause): keep the text and restart right away.
       committedRef.current = joinText(committedRef.current, sessionRef.current)
       sessionRef.current = ''
+      setListening(false)
+      // A session that ends again at once, over and over, means it cannot start: say so instead of flickering
+      const now = Date.now()
+      restartsRef.current = [...restartsRef.current.filter((time) => now - time < 4000), now]
+      if (restartsRef.current.length > 5) {
+        failRecording('Spraakherkenning stopt steeds direct na het starten. Controleer de microfoontoestemming en Dicteren/Siri (Instellingen) of typ de tekst in het veld hieronder.')
+        return
+      }
       try {
         rec.start()
       } catch {
@@ -2414,10 +2519,7 @@ function App() {
           recognitionRef.current = createRecognition()
           recognitionRef.current.start()
         } catch (err) {
-          setSpeechNote(`Fout: kon niet opnieuw starten (${String(err)})`)
-          isRecordingRef.current = false
-          setRecording(false)
-          stopTimer()
+          failRecording(`Spraakherkenning kon niet opnieuw starten: ${String(err)}`)
         }
       }
     }
@@ -2426,17 +2528,27 @@ function App() {
 
   const cancelRecording = () => {
     isRecordingRef.current = false
+    clearStartWatch()
     setRecording(false)
+    setListening(false)
     stopTimer()
     try { recognitionRef.current?.abort() } catch { /* ignore */ }
   }
 
+  // Everything up to rec.start() runs synchronously inside the tap (iOS only allows starting from a user gesture)
   const toggleRecording = () => {
-    if (!SpeechRec) return
+    if (!SpeechRec) {
+      const message = 'Spraakherkenning wordt door deze browser niet ondersteund. Gebruik Safari of Chrome, of typ de tekst hieronder.'
+      setSpeechNote(message)
+      db.reportError(message)
+      return
+    }
     if (isRecordingRef.current) {
       const text = joinText(committedRef.current, sessionRef.current)
       isRecordingRef.current = false
+      clearStartWatch()
       setRecording(false)
+      setListening(false)
       stopTimer()
       try { recognitionRef.current?.stop() } catch { /* ignore */ }
       setTranscript(text)
@@ -2449,24 +2561,32 @@ function App() {
       return
     }
     setSpeechNote('')
+    db.clearError()
     committedRef.current = transcript.trim()
     sessionRef.current = ''
+    restartsRef.current = []
     isRecordingRef.current = true
-    recognitionRef.current = createRecognition()
     try {
+      recognitionRef.current = createRecognition()
       recognitionRef.current.start()
     } catch (err) {
-      isRecordingRef.current = false
-      setSpeechNote(`Fout: ${String(err)}`)
+      failRecording(`Spraakherkenning kon niet starten: ${err instanceof Error ? err.message : String(err)}`)
       return
     }
     setSeconds(0)
     setRecording(true)
+    setListening(false)
     timerRef.current = window.setInterval(() => setSeconds((value) => value + 0.1), 100)
+    // No "start" event within a few seconds: the browser did not open the microphone (permission prompt hidden, blocked, ...)
+    clearStartWatch()
+    startWatchRef.current = window.setTimeout(() => {
+      if (isRecordingRef.current) failRecording('Spraakherkenning is niet gestart: de microfoon werd niet geopend. Sta toegang tot de microfoon en spraakherkenning toe (Instellingen › Safari) of typ de tekst hieronder.')
+    }, 15000)
   }
 
   useEffect(() => {
     if (screen !== 'e-record' && isRecordingRef.current) cancelRecording()
+    if (screen !== 'e-record' && /^Spraakherkenning/.test(db.getStatus().error)) db.clearError()
   }, [screen])
 
   // Taking (or retaking) a photo: the preview shows straight from the file, the shrinking happens afterwards
@@ -2821,7 +2941,8 @@ function App() {
         <SectionTitle eyebrow={`${flowLabel} · stap ${chosen ? 2 : 1} van 2`} title={chosen ? 'Kies het dakvlak' : 'Kies een project'} intro={chosen ? chosen.name : 'Bij welk project hoort dit gebrek? Meest recente bovenaan.'} />
         {!chosen ? (
           <>
-            <button className="action-button primary agenda-new" onClick={() => { setProjectDraft(EMPTY_PROJECT_DRAFT); setStartTarget(target); navigate('project-new') }}>+ Nieuw project</button>
+            <button className="action-button primary voice-new-project" onClick={() => { setProjectDraft(EMPTY_PROJECT_DRAFT); setStartTarget(target); startProjectVoice() }}>🎙 Nieuw project inspreken</button>
+            <button className="action-button secondary agenda-new" onClick={() => { setProjectDraft(EMPTY_PROJECT_DRAFT); setStartTarget(target); navigate('project-new') }}>+ Nieuw project</button>
             {recent.length === 0 && <div className="office-empty">Nog geen projecten. Maak er een met “+ Nieuw project”.</div>}
             <div className="project-list">
               {recent.map((project) => (
@@ -2891,9 +3012,8 @@ function App() {
       <div className="screen-content">
         <SectionTitle eyebrow={activeInspection?.name ?? 'Geen project gekoppeld'} title="Nieuw gebrek" intro="Vul het gebrek in, van dakvlak tot foto." />
         {deviceMode === 'phone' && locationCard}
-        <DraftFields draft={draft} onChange={setDraft} ctx={fieldCtx} />
-        {!draftValid && <div className="required-note">Vul dakvlak, onderdeel, gebrek en afmetingen in.</div>}
-        <Button disabled={!draftValid} onClick={() => saveDefect('vast')}>Opslaan</Button>
+        <DraftFields draft={draft} onChange={setDraft} ctx={fieldCtx} mark={tried} />
+        <SaveButton missing={missingKeys(draft).length} label="Opslaan" onSave={() => saveDefect('vast')} onBlocked={() => setTried(true)} />
       </div>
     )
   } else if (screen === 'd-office') {
@@ -2973,12 +3093,12 @@ function App() {
         <>
           {wave}
           <div className="voice-timer">{seconds.toFixed(1).replace('.', ',')} sec</div>
-          <button className="mic-button" onClick={toggleRecording} aria-pressed={recording} aria-label={recording ? 'Tik om te stoppen' : 'Tik om te starten'}>
+          <button type="button" className={`mic-button ${recording ? (listening ? 'listening' : 'starting') : ''}`} onClick={toggleRecording} aria-pressed={recording} aria-label={recording ? 'Tik om te stoppen' : 'Tik om te starten'}>
             <Icon name="mic" size={38} /><span />
           </button>
-          <div className="hold-label">{recording ? 'Tik om te stoppen' : 'Tik om te starten'}</div>
-          <div className="speech-status" aria-live="polite">
-            <strong>{recording ? 'Luisteren…' : 'Niet aan het opnemen'}</strong>
+          <div className="hold-label">{recording ? (listening ? 'Luisteren… tik om te stoppen' : 'Microfoon starten…') : 'Tik om te starten'}</div>
+          <div className={`speech-status ${listening ? 'is-listening' : ''}`} aria-live="polite">
+            <strong>{recording ? (listening ? '● Luisteren…' : 'Starten…') : 'Niet aan het opnemen'}</strong>
             <p>{transcript || (recording ? 'Spreek maar, de tekst verschijnt hier.' : 'Je tekst verschijnt hier.')}</p>
           </div>
         </>
@@ -3092,7 +3212,8 @@ function App() {
     )
   } else if (screen === 'e-check' && batch.length > 0) {
     const update = (id: string, next: Draft) => setBatch((current) => current.map((item) => (item.id === id ? { ...item, draft: next } : item)))
-    const valid = batch.every((item) => draftIsValid(item.draft))
+    const missingPer = batch.map((item) => missingKeys(item.draft).length)
+    const missingTotal = missingPer.reduce((sum, count) => sum + count, 0)
     content = (
       <div className="screen-content">
         <SectionTitle eyebrow="Controle" title={`${batch.length} gebreken herkend`} intro="Elk gebrek staat los: pas het aan of verwijder het als het niet klopt." />
@@ -3105,20 +3226,19 @@ function App() {
             onDismissUnknown: () => dismissUnknownType(item.draft, item.unknownType, (next) => update(item.id, next), () => setBatch((current) => current.map((other) => (other.id === item.id ? { ...other, unknownType: '' } : other)))),
           }
           return (
-            <section className="batch-card" key={item.id} aria-label={`Gebrek ${index + 1}`}>
+            <section className={`batch-card ${missingPer[index] ? 'has-missing' : ''}`} key={item.id} aria-label={`Gebrek ${index + 1}`} data-card={index}>
               <div className="batch-head">
-                <strong>Gebrek {index + 1}{item.draft.component ? ` · ${item.draft.component}` : ''}</strong>
+                <strong>{missingPer[index] > 0 && <span className="missing-dot" aria-label={`${missingPer[index]} velden ontbreken`}>{missingPer[index]}</span>}Gebrek {index + 1}{item.draft.component ? ` · ${item.draft.component}` : ''}</strong>
                 <button type="button" className="batch-remove" onClick={() => { const rest = batch.filter((other) => other.id !== item.id); setBatch(rest); if (!rest.length) navigate('e-record') }}>Verwijderen</button>
               </div>
               {item.recognized
                 .filter((found) => (found.kind === 'Merk' ? item.draft.brand : item.draft.material) === found.name && compactText(found.from) !== compactText(found.name))
                 .map((found) => <div className="recognized-note" key={found.kind}>Herkend als <strong>{found.name}</strong> (uit ‘{found.from}’)</div>)}
-              <DraftFields draft={item.draft} onChange={(next) => update(item.id, next)} ctx={itemCtx} />
-              {!draftIsValid(item.draft) && <div className="required-note">Vul dakvlak, onderdeel, gebrek en afmetingen in.</div>}
+              <DraftFields draft={item.draft} onChange={(next) => update(item.id, next)} ctx={itemCtx} mark />
             </section>
           )
         })}
-        <Button onClick={saveBatch} icon="check" disabled={!valid}>{batch.length === 1 ? 'Bevestig' : `Bevestig alle ${batch.length}`}</Button>
+        <SaveButton missing={missingTotal} label={batch.length === 1 ? 'Bevestig' : `Bevestig alle ${batch.length}`} onSave={saveBatch} />
         <Button variant="secondary" onClick={() => navigate('e-record')}>Opnieuw</Button>
       </div>
     )
@@ -3130,9 +3250,8 @@ function App() {
         {recognized
           .filter((item) => (item.kind === 'Merk' ? draft.brand : draft.material) === item.name && compactText(item.from) !== compactText(item.name))
           .map((item) => <div className="recognized-note" key={item.kind}>Herkend als <strong>{item.name}</strong> (uit ‘{item.from}’)</div>)}
-        <DraftFields draft={draft} onChange={setDraft} ctx={fieldCtx} />
-        {!draftValid && <div className="required-note">Vul dakvlak, onderdeel, gebrek en afmetingen in.</div>}
-        <Button onClick={() => saveDefect('spraak')} icon="check" disabled={!draftValid}>Bevestig</Button>
+        <DraftFields draft={draft} onChange={setDraft} ctx={fieldCtx} mark />
+        <SaveButton missing={missingKeys(draft).length} label="Bevestig" onSave={() => saveDefect('spraak')} />
         <Button variant="secondary" onClick={() => navigate('e-record')}>Opnieuw</Button>
       </div>
     )
@@ -3213,9 +3332,8 @@ function App() {
           <Icon name="sparkles" size={20} />
         </div>
         {deviceMode === 'phone' && locationCard}
-        <DraftFields draft={draft} onChange={setDraft} ctx={fieldCtx} />
-        {!draftValid && <div className="required-note">Vul dakvlak, onderdeel, gebrek en afmetingen in.</div>}
-        <Button onClick={() => saveDefect('foto')} icon="check" disabled={!draftValid}>Opslaan</Button>
+        <DraftFields draft={draft} onChange={setDraft} ctx={fieldCtx} mark />
+        <SaveButton missing={missingKeys(draft).length} label="Opslaan" onSave={() => saveDefect('foto')} />
       </div>
     )
   }
