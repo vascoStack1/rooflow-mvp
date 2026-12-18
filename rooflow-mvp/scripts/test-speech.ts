@@ -50,6 +50,19 @@ const cases: Case[] = [
     ],
   },
   {
+    name: 'iOS-dictaat zonder leestekens: twee gebreken, actie/aantal/maat bij het dichtstbijzijnde onderdeel',
+    text: 'De tegels liggen lossen moeten vervangen worden drie stuks dakrand is beschadigd en moet behandeld worden ongeveer 4 m',
+    items: [
+      { category: 'Ballast', component: 'Tegels', defect: 'De aanwezige tegels liggen los', action: 'Vervangen', count: '3', noteNot: ['tegels', 'liggen', 'lossen', 'behandeld', 'vervangen'] },
+      { category: 'Dakranden / opgaand werk', component: 'Randafwerkingsprofielen', action: 'Behandelen', size: '4', unit: 'm¹', noteNot: ['dakrand', 'beschadigd', 'behandeld', 'ongeveer'] },
+    ],
+  },
+  {
+    name: 'zonder leestekens, drie onderdelen, spraakfout "losliggen"',
+    text: 'de tegels losliggen lichtkoepel is gescheurd twee stuks afvoer is verstopt reinigen',
+    items: [{ component: 'Tegels', defect: 'De aanwezige tegels liggen los' }, { component: 'Lichtkoepels', count: '2' }, { component: 'Hemelwaterafvoeren', action: 'Reinigen' }],
+  },
+  {
     name: 'één zin over twee onderdelen wordt twee gebreken (synoniemen stoeptegels, boeideel)',
     text: 'De stoeptegels liggen los en het boeideel is beschadigd.',
     items: [{ category: 'Ballast', component: 'Tegels' }, { category: 'Dakranden / opgaand werk', component: 'Randafwerkingsprofielen' }],
@@ -98,6 +111,8 @@ const projectCases: { text: string; want: Partial<ProjectDraft> }[] = [
   { text: 'Nieuw project voor VVV E de Linde Kerkstraat 12 in Purmerend contactpersoon Peter de Vries 0612345678 400 vierkante meter', want: { name: 'VvE De Linde', address: 'Kerkstraat 12', city: 'Purmerend', contact: 'Peter de Vries', phone: '06 12 34 56 78', area: '400' } },
   { text: 'Nieuw project voor v.v.e. Zonnehof Dorpsweg 7a in Edam bitumen 250 vierkante meter', want: { name: 'VvE Zonnehof', address: 'Dorpsweg 7a', city: 'Edam', roofType: 'Bitumen', area: '250' } },
   { text: 'project voor V V E Waterlinie Parklaan 3 te Zaandam telefoon 06-87654321 pannen', want: { name: 'VvE Waterlinie', address: 'Parklaan 3', city: 'Zaandam', phone: '06 87 65 43 21', roofType: 'Schuin dak (pannen)' } },
+  { text: 'Nieuw project voor VV de Linde Kerkstraat 12 in Purmerend', want: { name: 'VvE De Linde', address: 'Kerkstraat 12', city: 'Purmerend' } },
+  { text: 'Nieuw project voor VVE Zonnehof Dorpsweg 7a in Edam', want: { name: 'VvE Zonnehof', address: 'Dorpsweg 7a' } },
   { text: 'Voor basisschool de regenboog Julianaplein 21 in Hoorn EPDM', want: { name: 'Basisschool De Regenboog', address: 'Julianaplein 21', city: 'Hoorn', roofType: 'EPDM' } },
 ]
 for (const test of projectCases) {

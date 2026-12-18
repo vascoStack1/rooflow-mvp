@@ -100,6 +100,7 @@ export const STOPWORDS = new Set(
 
 // Irregular forms and conjugations that a suffix rule cannot reduce: "gescheurd" -> scheur, "lekt" -> lek.
 export const ALIASES: Record<string, string> = {
+  lossen: 'los', losliggen: 'los', losliggend: 'los', loslig: 'los', losliggende: 'los',
   lekt: 'lek', lekken: 'lek', lekkage: 'lek', lekkages: 'lek', gelekt: 'lek', lekke: 'lek', lekkend: 'lek',
   gescheurd: 'scheur', gescheurde: 'scheur', scheuren: 'scheur', scheurtje: 'scheur', scheurtjes: 'scheur', scheurt: 'scheur',
   gebroken: 'breuk', breekt: 'breuk', breuken: 'breuk', kapot: 'breuk', gebarsten: 'barst', barsten: 'barst',
@@ -397,9 +398,51 @@ export function splitSentences(text: string): string[] {
 
 const CLAUSE_SPLIT = /,(?!\d)|(?<!\d),|;|\s+(?:en|maar|daarnaast|verder|tevens|ook)\s+(?:ook\s+)?/giu
 
+// Components that are really defect types (plooivorming, scheurvorming, ...): their words do not start a new clause
+const DEFECT_STEM = /^(scheur|plooi|blaas|craquel|mudcurl|pimpl|krimp|veroud|vervuil|loszit|uitzak|capillair|bevestig)/u
+const GENERIC_STEMS = new Set(['algehel', 'indruk', 'opgaand', 'werk', 'afdichting', 'kitwerk', 'veroudering', 'vloeibar'])
+const DETERMINERS = new Set(['de', 'het', 'een', 'die', 'dat', 'deze', 'dit', 'er', 'is', 'ook', 'nog'])
+
+/** The component a single spoken word points at ("tegels", "dakrand", "lichtkoepel", "afvoer"), or '' */
+function componentKeyOfWord(word: string): string {
+  const parts = word.toLowerCase().split('-').filter(Boolean)
+  let found = ''
+  for (const entry of SPEECH_INDEX) {
+    const key = `${entry.category}|${entry.component.label}`
+    const exact = parts.some((part) => synonymHit(entry.component.label, part))
+    const named = !exact && parts.some((part) => !DEFECT_WORD.test(part) && entry.nameStems.some((stem) => !GENERIC_STEMS.has(stem) && !DEFECT_STEM.test(stem) && stem.length >= 5 && (stemWord(part) === stem || (part.length >= 5 && tokenMatches({ word: part, stem: stemWord(part) }, stem)))))
+    if (exact) return key
+    if (named && !found) found = key
+  }
+  return found
+}
+
+/**
+ * iOS dictation has no punctuation: a clause also starts at every newly named component
+ * ("de tegels liggen los moeten vervangen worden drie stuks dakrand is beschadigd ..." = two clauses).
+ */
+function splitAtComponents(clause: string): string[] {
+  const words = clause.split(' ').filter(Boolean)
+  const starts: { index: number; key: string }[] = []
+  words.forEach((word, index) => {
+    const key = componentKeyOfWord(word.replace(/[.,;:!?]+$/g, ''))
+    if (key && key !== starts[starts.length - 1]?.key) starts.push({ index, key })
+  })
+  if (starts.length < 2) return [clause]
+  // A determiner just before the component belongs to it ("de dakrand")
+  const bounds = starts.map(({ index }) => {
+    let at = index
+    while (at > 0 && DETERMINERS.has(words[at - 1].toLowerCase()) && at - 1 > (starts.find((s) => s.index < index)?.index ?? -1)) at--
+    return at
+  })
+  const pieces: string[] = []
+  bounds.forEach((from, i) => pieces.push(words.slice(i === 0 ? 0 : from, i + 1 < bounds.length ? bounds[i + 1] : words.length).join(' ')))
+  return pieces
+}
+
 /** Groups the clauses of one sentence per named component. One group = the sentence is about one part. */
 function clauseGroups(sentence: string, sections: string[] | null): string[] {
-  const clauses = sentence.split(CLAUSE_SPLIT).map((part) => part?.trim()).filter(Boolean)
+  const clauses = sentence.split(CLAUSE_SPLIT).map((part) => part?.trim()).filter(Boolean).flatMap(splitAtComponents)
   if (clauses.length < 2) return [sentence]
   const groups: { text: string; component: string }[] = []
   let leading = ''
@@ -496,7 +539,7 @@ const capitalize = (word: string) => (word ? word.charAt(0).toUpperCase() + word
 export const normalizeVve = (text: string) => text.replace(/(?<![\p{L}\d])v\s*\.?\s*v\s*\.?\s*(?:v\s*\.?\s*)?e(?:\.(?=\s))?(?![\p{L}\d])/giu, 'VvE')
 
 function titleName(text: string): string {
-  return text.split(' ').filter(Boolean).map((word, index) => (word === 'VvE' ? word : index > 0 && NAME_PARTICLES.has(word.toLowerCase()) ? word.toLowerCase() : capitalize(word))).join(' ')
+  return text.split(' ').filter(Boolean).map((word, index) => (word === 'VvE' || (index === 0 && /^(?:vv|vve)$/i.test(word)) ? 'VvE' : index > 0 && NAME_PARTICLES.has(word.toLowerCase()) ? word.toLowerCase() : capitalize(word))).join(' ')
 }
 
 export function formatPhone(digits: string): string {
