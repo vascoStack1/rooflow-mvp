@@ -2223,3 +2223,12 @@ a:hover { color: var(--accent); }
 .voice-new-project { min-height: 60px; font-size: 18px; }
 
 .choice-title .field-required { color: #fff; font-size: 12px; }
+
+/* iPhone: header and tab bar stay clear of the status bar / home indicator (viewport-fit=cover) */
+@media (max-width: 767px) {
+  .topbar { height: calc(66px + env(safe-area-inset-top)); padding-top: calc(10px + env(safe-area-inset-top)); }
+  .screen-content { padding-top: calc(92px + env(safe-area-inset-top)); }
+  .home-screen { padding-top: calc(25px + env(safe-area-inset-top)); }
+  .sync-banner { top: calc(66px + env(safe-area-inset-top)); }
+  .tabbar { padding-bottom: env(safe-area-inset-bottom); }
+}

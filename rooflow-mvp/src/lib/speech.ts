@@ -83,7 +83,7 @@ export const NUM_WORDS: Record<string, string> = {
 export const NUM_WORD_PATTERN = Object.keys(NUM_WORDS).sort((a, b) => b.length - a.length).join('|')
 
 export type Recognition = { kind: 'Merk' | 'Materiaal'; name: string; from: string }
-export type ParsedSpeech = Draft & { unknownType: string; recognized: Recognition[] }
+export type ParsedSpeech = Draft & { unknownType: string; recognized: Recognition[]; /** the component was named in the text (not only inferred from the defect words) */ named: boolean }
 
 export const CATEGORY_KEYWORDS: [RegExp, string][] = [
   [/^ballast/, 'Ballast'],
@@ -150,6 +150,10 @@ export const DEFECT_WORD = /^(scheur|vocht|lek|corros|roest|loszit|gat\b|gaten|b
 // Spoken synonyms that point to a component: the strongest match per sentence wins, not the first one mentioned.
 export const SYNONYMS: { component: RegExp; words: RegExp }[] = [
   { component: /^hemelwaterafvoer/i, words: /^(pluvia\p{L}*|hwa|afvoer\p{L}*|hemelwater\p{L}*|regenpijp\p{L}*)$/u },
+  { component: /^tegels$/i, words: /^(stoeptegels?|betontegels?|ballasttegels?|tegels?|tegel)$/u },
+  { component: /^grind$/i, words: /^(grind|dakgrind|grindlaag|kiezel\p{L}*)$/u },
+  { component: /^randafwerkingsprofielen$/i, words: /^(dakrand\p{L}*|daktrim|monotrim|boeideel|boeidelen|randprofiel\p{L}*|deklijst\p{L}*|afdekker\p{L}*)$/u },
+  { component: /^algehele indruk opgaand werk$/i, words: /^(opstand\p{L}*|opgaand\p{L}*)$/u },
   { component: /^wateraccumulatie/i, words: /^(afschot|plas|plassen|toeloop\p{L}*|waterhuishouding|waterstand|wateroverlast|stilstaand\p{L}*)$/u },
 ]
 const synonymHit = (label: string, word: string) => SYNONYMS.some((syn) => syn.component.test(label) && word.split('-').some((part) => syn.words.test(part)))
@@ -178,7 +182,7 @@ export function fitMeasure(kind: Afmeting, m: Measure): { size: string; width: s
 export const measureText = (m: Measure) => (m.kind === 'lxb' ? `${dec(m.a)} × ${dec(m.b ?? '')} ${m.unit}` : `${dec(m.a)} ${m.unit}`)
 
 export function parseSpeech(text: string, sections: string[] | null = null): ParsedSpeech {
-  const out: ParsedSpeech = { ...EMPTY_DRAFT, count: '', unknownType: '', recognized: [] }
+  const out: ParsedSpeech = { ...EMPTY_DRAFT, count: '', unknownType: '', recognized: [], named: false }
   const extraNotes: string[] = []
   let rest = text.toLowerCase()
   rest = rest.replace(/maat\s+genoemd\s*:?/gu, ' ').replace(/water\s+blijft\s+(?:er\s+)?(?:plaatselijk\s+)?staan/gu, 'waterstand')
@@ -233,6 +237,7 @@ export function parseSpeech(text: string, sections: string[] | null = null): Par
   const actions: [RegExp, string][] = [
     [/(?<!\p{L})(?:vervang\p{L}*|(?:nieuw\p{L}*\s+)?(?:plaats|aanbrengen)\p{L}*)/u, 'Vervangen'],
     [/(?<!\p{L})(?:repar\p{L}*|herstel\p{L}*)/u, 'Repareren'],
+    [/(?<!\p{L})behandel\p{L}*/u, ACTIONS.includes('Behandelen') ? 'Behandelen' : 'Anders'],
     [/(?<!\p{L})(?:reinig\p{L}*|schoonmaak\p{L}*|schoonmaken|ontstop\p{L}*|schoonvegen)/u, 'Reinigen'],
     [/(?<!\p{L})(?:controle\p{L}*|inspecteer\p{L}*|inspectie|nakijken)/u, 'Controleren'],
   ]
@@ -262,7 +267,7 @@ export function parseSpeech(text: string, sections: string[] | null = null): Par
   if (brandHit) out.recognized.push({ kind: 'Merk', name: brandHit.item.name, from: brandHit.from })
   // A spoken category ("ballast", "doorvoer") picks the category but does not take part in matching names and defects.
   const matchable = tokens.filter((token, index) => !consumed.has(index) && !CATEGORY_KEYWORDS.some(([pattern]) => pattern.test(token.word)))
-  let best: { entry: SpeechEntry; defect: number; defects: { text: string; stems: string[] }[]; score: number } | null = null
+  let best: { entry: SpeechEntry; defect: number; defects: { text: string; stems: string[] }[]; score: number; named: boolean } | null = null
   for (const entry of SPEECH_INDEX) {
     const nameHit = new Set(matchable.filter((token) => entry.nameStems.some((stem) => tokenMatches(token, stem))).map((token) => token.stem)).size
     const defects = entry.defects
@@ -280,13 +285,14 @@ export function parseSpeech(text: string, sections: string[] | null = null): Par
     const winners = scored.flatMap((item, index) => (item.overlap > 0 && item.overlap === top.overlap && item.coverage === top.coverage ? [index] : []))
     // Several equally good defects: do not guess, the inspector picks (the words stay in the note).
     const bestDefect = winners.length === 1 ? winners[0] : -1
-    const synHit = matchable.some((token) => synonymHit(entry.component.label, token.word) && !entry.nameStems.some((stem) => tokenMatches(token, stem)))
+    const synHit = tokens.some((token, index) => !consumed.has(index) && synonymHit(entry.component.label, token.word) && !entry.nameStems.some((stem) => tokenMatches(token, stem)))
     if (nameHit === 0 && !synHit && top.overlap < 1.5) continue
     const score = nameHit * 3 + (synHit ? 3 : 0) + top.overlap + (forced === entry.category ? 2 : 0)
-    if (!best || score > best.score) best = { entry, defect: bestDefect, defects, score }
+    if (!best || score > best.score) best = { entry, defect: bestDefect, defects, score, named: nameHit > 0 || synHit }
   }
   if (best) {
-    const chosen = best as { entry: SpeechEntry; defect: number; defects: { text: string; stems: string[] }[] }
+    const chosen = best as { entry: SpeechEntry; defect: number; defects: { text: string; stems: string[] }[]; named: boolean }
+    out.named = chosen.named
     out.category = chosen.entry.category
     out.component = chosen.entry.component.label
     tokens.forEach((token, index) => {
@@ -389,6 +395,43 @@ export function splitSentences(text: string): string[] {
   return text.replace(/\s+/g, ' ').trim().split(/(?<=[.!?;])\s+(?=\S)/u).map((part) => part.trim()).filter(Boolean)
 }
 
+const CLAUSE_SPLIT = /,(?!\d)|(?<!\d),|;|\s+(?:en|maar|daarnaast|verder|tevens|ook)\s+(?:ook\s+)?/giu
+
+/** Groups the clauses of one sentence per named component. One group = the sentence is about one part. */
+function clauseGroups(sentence: string, sections: string[] | null): string[] {
+  const clauses = sentence.split(CLAUSE_SPLIT).map((part) => part?.trim()).filter(Boolean)
+  if (clauses.length < 2) return [sentence]
+  const groups: { text: string; component: string }[] = []
+  let leading = ''
+  for (const clause of clauses) {
+    const parsed = parseSpeech(clause, sections)
+    if (parsed.named && parsed.component) {
+      const last = groups[groups.length - 1]
+      if (last && last.component === parsed.component) last.text = `${last.text} ${clause}`
+      else groups.push({ text: `${leading} ${clause}`.trim(), component: parsed.component })
+      leading = ''
+    } else if (groups.length) groups[groups.length - 1].text = `${groups[groups.length - 1].text} ${clause}`
+    else leading = `${leading} ${clause}`.trim()
+  }
+  return groups.length > 1 ? groups.map((group) => group.text) : [sentence]
+}
+
+/** The same component with the same defect twice in one recording is one defect. */
+function mergeIdentical(items: ParsedSpeech[]): ParsedSpeech[] {
+  const out: ParsedSpeech[] = []
+  for (const item of items) {
+    const key = item.component && (item.defect || item.unknownType) ? `${item.category}|${item.component}|${item.defect || item.unknownType}`.toLowerCase() : ''
+    const same = key ? out.find((other) => `${other.category}|${other.component}|${other.defect || other.unknownType}`.toLowerCase() === key) : undefined
+    if (!same) { out.push(item); continue }
+    same.count = String(Math.max(Number(same.count) || 1, Number(item.count) || 1))
+    if (!same.size && item.size) Object.assign(same, { size: item.size, width: item.width, unit: item.unit })
+    same.action ||= item.action
+    same.tags = [...new Set([...same.tags, ...item.tags])]
+    same.note = [...new Set([same.note, item.note].filter(Boolean))].join('. ')
+  }
+  return out
+}
+
 export type MultiParse = { items: ParsedSpeech[]; skipped: string[] }
 
 export function parseSpeechMulti(text: string, sections: string[] | null = null, ctx: SpeechContext = {}): MultiParse {
@@ -401,6 +444,14 @@ export function parseSpeechMulti(text: string, sections: string[] | null = null,
     if (stripped.whole) continue
     const joined = `${prefix} ${stripped.text}`.trim()
     if (!joined) continue
+    // A sentence can talk about several parts ("de tegels liggen los en de dakrand is beschadigd"): every clause that
+    // NAMES a different component starts its own defect; other clauses (action, measure, count) belong to the one before.
+    const groups = clauseGroups(joined, sections)
+    if (groups.length > 1) {
+      for (const group of groups) units.push({ text: group, parsed: parseSpeech(group, sections) })
+      prefix = ''
+      continue
+    }
     const parsed = parseSpeech(joined, sections)
     if (parsed.component || parsed.defect || parsed.unknownType) {
       units.push({ text: joined, parsed })
@@ -413,8 +464,131 @@ export function parseSpeechMulti(text: string, sections: string[] | null = null,
     } else prefix = joined
   }
   if (prefix) units.push({ text: prefix, parsed: parseSpeech(prefix, sections) })
-  const items = units.map((unit) => unit.parsed)
+  const items = mergeIdentical(units.map((unit) => unit.parsed))
   const section = items.find((item) => item.roofSection)?.roofSection ?? ''
   for (const item of items) if (!item.roofSection) item.roofSection = section
   return { items, skipped }
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// Project details from speech ("Nieuw project voor VvE De Linde Kerkstraat 12 in Purmerend ...")
+// ---------------------------------------------------------------------------------------------
+
+export type ProjectDraft = {
+  name: string
+  client: string
+  address: string
+  city: string
+  contact: string
+  phone: string
+  roofType: string
+  area: string
+  notes: string
+}
+export const EMPTY_PROJECT_DRAFT: ProjectDraft = { name: '', client: '', address: '', city: '', contact: '', phone: '', roofType: '', area: '', notes: '' }
+
+const STREET_SUFFIX = 'straat|weg|laan|plein|kade|gracht|dijk|singel|hof|pad|steeg|plantsoen|park|dreef|baan|boulevard'
+const NAME_PARTICLES = new Set(['van', 'der', 'den', 'ter', 'ten', 'aan', 'op', 'het'])
+const capitalize = (word: string) => (word ? word.charAt(0).toUpperCase() + word.slice(1) : word)
+
+/** "VVV E", "V V E", "vve", "v.v.e." -> "VvE" */
+export const normalizeVve = (text: string) => text.replace(/(?<![\p{L}\d])v\s*\.?\s*v\s*\.?\s*(?:v\s*\.?\s*)?e(?:\.(?=\s))?(?![\p{L}\d])/giu, 'VvE')
+
+function titleName(text: string): string {
+  return text.split(' ').filter(Boolean).map((word, index) => (word === 'VvE' ? word : index > 0 && NAME_PARTICLES.has(word.toLowerCase()) ? word.toLowerCase() : capitalize(word))).join(' ')
+}
+
+export function formatPhone(digits: string): string {
+  const d = digits.replace(/\D/g, '')
+  if (d.startsWith('06') && d.length === 10) return `06 ${d.slice(2).match(/\d{2}/g)!.join(' ')}`
+  if (d.length === 10) return `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6, 8)} ${d.slice(8)}`
+  return digits.trim()
+}
+
+export function parseProjectSpeech(text: string): ProjectDraft {
+  const out: ProjectDraft = { ...EMPTY_PROJECT_DRAFT }
+  let original = normalizeVve(text.replace(/\s+/g, ' ').trim())
+  original = original.replace(new RegExp(`(?<!\\p{L})(${NUM_WORD_PATTERN})\\s+komma\\s+(${NUM_WORD_PATTERN})(?!\\p{L})`, 'gu'), (_m, a: string, b: string) => `${NUM_WORDS[a.toLowerCase()]},${NUM_WORDS[b.toLowerCase()]}`)
+
+  // Phone number first (10 digits, spaces or dashes allowed): it must not end up in the area or the address
+  const phone = original.match(/(?<![\d,.])(0\d(?:[\s-]?\d){8})(?![\d])/)
+  if (phone) {
+    out.phone = formatPhone(phone[1])
+    original = original.replace(phone[0], ' ').replace(/\s+/g, ' ')
+  }
+
+  // Address: the word before the house number that ends in a street suffix, plus number (and addition)
+  const streetRe = new RegExp(`(?<![\\p{L}'’-])([\\p{L}'’-]*?(?:${STREET_SUFFIX}))\\s+(\\d+)(?:\\s?-?\\s?([a-zA-Z]|\\d+)(?![\\p{L}\\d]))?(?![\\d,.]*\\s*(?:m²|m2|vierkante|meter|cm|m(?![\\p{L}])))`, 'iu')
+  const street = original.match(streetRe)
+  let before = ''
+  let after = original
+  if (street && street.index !== undefined) {
+    out.address = `${capitalize(street[1])} ${street[2]}${street[3] ? (/\d/.test(street[3]) ? `-${street[3]}` : street[3].toLowerCase()) : ''}`
+    before = original.slice(0, street.index).trim()
+    after = original.slice(street.index + street[0].length).trim()
+  } else {
+    const explicit = original.match(/adres\s+(?:is\s+)?([^,.]+?)(?=\s+(?:in|te|contact|telefoon)(?![\p{L}])|[,.]|$)/iu)
+    if (explicit) out.address = titleName(explicit[1].trim())
+  }
+
+  // Name: everything before the street (after "voor"/"klant"/"projectnaam"), else the words after "voor"/"klant" up to a stop word
+  const trigger = /(?<![\p{L}])(?:voor(?!\s+(?:een|dit)(?![\p{L}]))|klant(?:naam)?(?:\s+(?:is|heet))?|opdrachtgever(?:\s+(?:is|heet))?|projectnaam(?:\s+(?:is|heet))?)\s+/iu
+  const stopWords = '(?=[,.;]|\\s+(?:aan|op|in|te|bij|met|van|dak|daktype|oppervlakte|adres|contact|contactpersoon|telefoon|bitumen|epdm|pvc|is|heeft|en)(?![\\p{L}])|\\s+\\d|$)'
+  let name = ''
+  const lead = before.match(trigger)
+  if (street && before) {
+    name = lead && lead.index !== undefined ? before.slice(lead.index + lead[0].length) : before.replace(/^(?:een\s+|het\s+)?(?:nieuw(?:e)?\s+)?project\s*/iu, '')
+  } else {
+    const m = original.match(new RegExp(`${trigger.source}([\\p{L}0-9&'’ -]+?)${stopWords}`, 'iu'))
+    if (m) name = m[1]
+  }
+  name = name.replace(/\b(?:contact(?:persoon)?|telefoon)\b.*$/iu, '').trim()
+  if (name) out.name = titleName(name)
+  const explicitClient = original.match(new RegExp(`(?<![\\p{L}])(?:klant(?:naam)?|opdrachtgever)\\s+(?:is\\s+|heet\\s+)?([\\p{L}0-9&'’ -]+?)${stopWords}`, 'iu'))
+  if (explicitClient) out.client = titleName(explicitClient[1].trim())
+
+  // Place: after the address ("in Purmerend", "Purmerend"), else "in/te <Place>", else a known place anywhere
+  const known = new Map(KNOWN_PLACES.map((place) => [place.toLowerCase(), place]))
+  const placeFrom = (segment: string, requireMarker: boolean): string => {
+    const marker = segment.match(/^(?:(?:in|te)\s+)?/iu)![0]
+    if (requireMarker && !marker) return ''
+    const words = segment.slice(marker.length).split(' ').filter(Boolean).slice(0, 4)
+    for (let n = Math.min(3, words.length); n >= 1; n--) {
+      const candidate = words.slice(0, n).join(' ').replace(/[.,;]+$/, '').toLowerCase()
+      if (known.has(candidate)) return known.get(candidate)!
+    }
+    const first = words[0]
+    if (marker && first && /^\p{Lu}/u.test(first) && !/^(?:Contact|Telefoon|Adres)/iu.test(first)) {
+      const capped = [first, ...(/^\p{Lu}/u.test(words[1] ?? '') ? [words[1]] : [])]
+      return capped.join(' ').replace(/[.,;]+$/, '')
+    }
+    return ''
+  }
+  out.city = (street ? placeFrom(after, false) : '') || placeFrom((original.match(/(?<![\p{L}])(?:in|te)\s+\S.*$/iu) ?? [''])[0], true)
+  if (!out.city) {
+    const explicitCity = original.match(/plaats\s+(?:is\s+)?(\p{Lu}[\p{L}-]+(?:\s\p{Lu}[\p{L}-]+)?)/u)
+    if (explicitCity) out.city = explicitCity[1]
+    else for (const [key, place] of known) if (new RegExp(`(?<![\\p{L}])${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')}(?![\\p{L}])`, 'iu').test(original)) { out.city = place; break }
+  }
+
+  // Roof type: also without the word "dak"
+  const t = original.toLowerCase()
+  const material = t.match(/bitumen|bitumineus|epdm|pvc/)
+  if (material) {
+    const label = material[0].startsWith('bitum') ? 'Bitumen' : material[0].toUpperCase()
+    out.roofType = /(?<![\p{L}])plat(?:te)?(?![\p{L}])/u.test(t) && label === 'Bitumen' ? 'Bitumen plat dak' : label
+  } else if (/(?<![\p{L}])pannen|schuin/u.test(t)) out.roofType = 'Schuin dak (pannen)'
+  else if (/(?<![\p{L}])plat(?:te)?(?![\p{L}])/u.test(t)) out.roofType = 'Plat dak'
+
+  // Area: not the house number (the address is cut out first)
+  const areaText = `${before} ${after}`.toLowerCase().replace(/\s+/g, ' ')
+  const area = areaText.match(/(\d+(?:[.,]\d+)*)\s*(?:vierkante\s*meter|vierkante|m²|m\s*2|m(?![\p{L}]))/u) ?? areaText.match(/oppervlakte\s*(?:van\s*|is\s*)?(\d+(?:[.,]\d+)*)/)
+  if (area) out.area = /^\d{1,3}(\.\d{3})+$/.test(area[1]) ? area[1].replace(/\./g, '') : area[1].replace('.', ',')
+
+  const contact = original.match(/contact(?:persoon)?\s+(?:is\s+)?(\p{Lu}[\p{L}'’-]+(?:\s(?:van|de|der|den|ten|ter)){0,2}(?:\s\p{Lu}[\p{L}'’-]+)?)/u)
+  if (contact) out.contact = contact[1]
+
+  out.name ||= out.client || out.address
+  return out
 }

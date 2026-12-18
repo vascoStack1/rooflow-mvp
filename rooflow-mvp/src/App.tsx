@@ -4,7 +4,7 @@ import { supabase, supabaseConfigured } from './lib/supabase'
 import gebrekenData from './data/gebreken.json'
 import * as db from './lib/db'
 import { compactText, type ListItem } from './lib/recognize'
-import { parseSpeechMulti, NUM_WORDS, NUM_WORD_PATTERN, type Recognition, ACTIONS, CATEGORIES, EMPTY_DRAFT, LISTS, MATERIAL_ITEMS, BRAND_ITEMS, DEFAULT_CATEGORY, applyLists, afmetingOf, categoryOf, componentOf, defaultLists, fmtNum, parseSpeech, unitForKind, type Afmeting, type CategoryData, type ComponentData, type Draft, type ListCategory, type ListsData, type ParsedSpeech } from './lib/speech'
+import { EMPTY_PROJECT_DRAFT, parseProjectSpeech, type ProjectDraft, parseSpeechMulti, NUM_WORDS, NUM_WORD_PATTERN, type Recognition, ACTIONS, CATEGORIES, EMPTY_DRAFT, LISTS, MATERIAL_ITEMS, BRAND_ITEMS, DEFAULT_CATEGORY, applyLists, afmetingOf, categoryOf, componentOf, defaultLists, fmtNum, parseSpeech, unitForKind, type Afmeting, type CategoryData, type ComponentData, type Draft, type ListCategory, type ListsData, type ParsedSpeech } from './lib/speech'
 import { addDays, deleteAppointment, getAppointments, isoWeekNumber, parseISODate, saveAppointment, startOfWeek, toISODate, type Appointment } from './agendaService'
 
 type Screen =
@@ -80,19 +80,6 @@ type Project = {
 
 type ProjectFields = Omit<Project, 'id' | 'createdAt' | 'roofSections' | 'completed' | 'inspectorName' | 'inspectorEmail'>
 
-type ProjectDraft = {
-  name: string
-  client: string
-  address: string
-  city: string
-  contact: string
-  phone: string
-  roofType: string
-  area: string
-  notes: string
-}
-
-const EMPTY_PROJECT_DRAFT: ProjectDraft = { name: '', client: '', address: '', city: '', contact: '', phone: '', roofType: '', area: '', notes: '' }
 const ROOF_TYPES = ['Bitumen plat dak', 'EPDM', 'PVC', 'Schuin dak (pannen)', 'Anders']
 const PROJECTS_KEY = 'rooflow.projects.v1'
 
@@ -367,49 +354,6 @@ const statusClass = (status: string) => `s${status.replace(/ /g, '-').toLowerCas
 const newId = () => db.uuid()
 
 
-function parseProjectSpeech(text: string): ProjectDraft {
-  const out: ProjectDraft = { ...EMPTY_PROJECT_DRAFT }
-  const original = text.replace(/\s+/g, ' ').trim()
-  let t = original.toLowerCase()
-  t = t.replace(new RegExp(`(?<!\\p{L})(${NUM_WORD_PATTERN})\\s+komma\\s+(${NUM_WORD_PATTERN})(?!\\p{L})`, 'gu'), (_m, a: string, b: string) => `${NUM_WORDS[a]},${NUM_WORDS[b]}`)
-
-  // Client: the words after "klant" or "voor", up to a stop word, comma or number.
-  const stop = '(?=[,.;]|\\s+(?:aan|op|in|te|bij|met|van|dak|daktype|oppervlakte|adres|contact|contactpersoon|telefoon|is|heeft|en)(?!\\p{L})|\\s+\\d|$)'
-  const client = original.match(new RegExp(`(?:klant(?:naam)?\\s+(?:is\\s+|heet\\s+)?|(?<!\\p{L})voor\\s+(?!een(?!\\p{L})|het(?!\\p{L})|de(?!\\p{L})|dit(?!\\p{L}))|(?<!\\p{L})klant\\s+)([\\p{L}0-9&'’ -]+?)${stop}`, 'iu'))
-  if (client) out.client = client[1].trim()
-
-  // Address: street + number, optionally followed by the place ("in Zaandam"); else the place alone; else "adres ...".
-  const street = original.match(/(?<![\p{L}'’-])((?:\p{Lu}[\p{L}'’-]*\s)?[\p{L}'’-]*?(?:straat|laan|weg|plein|gracht|singel|dijk|kade|steeg|pad|hof|plantsoen|dreef|boulevard|park)\s+\d+\s?[a-zA-Z]?)(?![\p{L}\d])/u)
-  const place = original.match(/(?<!\p{L})(?:in|te)\s+(\p{Lu}[\p{L}-]+(?:\s\p{Lu}[\p{L}-]+)?)/u)
-  if (street) out.address = street[1].trim()
-  else {
-    const explicit = original.match(/adres\s+(?:is\s+)?([^,.]+)/i)
-    if (explicit) out.address = explicit[1].trim()
-  }
-  if (place) out.city = place[1]
-  else {
-    const explicitCity = original.match(/plaats\s+(?:is\s+)?(\p{Lu}[\p{L}-]+(?:\s\p{Lu}[\p{L}-]+)?)/u)
-    if (explicitCity) out.city = explicitCity[1]
-  }
-
-  const material = t.match(/bitumen|bitumineus|epdm|pvc/)
-  if (material) {
-    const label = material[0].startsWith('bitum') ? 'Bitumen' : material[0].toUpperCase()
-    out.roofType = /plat/.test(t) && label === 'Bitumen' ? 'Bitumen plat dak' : label
-  } else if (/plat dak/.test(t)) out.roofType = 'Plat dak'
-  else if (/schuin|pannen/.test(t)) out.roofType = 'Schuin dak (pannen)'
-
-  const area = t.match(/(\d+(?:[.,]\d+)*)\s*(?:vierkante\s*meter|vierkante|m²|m\s*2|m(?!\p{L}))/u) ?? t.match(/oppervlakte\s*(?:van\s*|is\s*)?(\d+(?:[.,]\d+)*)/)
-  if (area) out.area = /^\d{1,3}(\.\d{3})+$/.test(area[1]) ? area[1].replace(/\./g, '') : area[1].replace('.', ',')
-
-  const contact = original.match(/contact(?:persoon)?\s+(?:is\s+)?(\p{Lu}[\p{L}'’-]+(?:\s(?:van|de|der|den|ten|ter)){0,2}(?:\s\p{Lu}[\p{L}'’-]+)?)/u)
-  if (contact) out.contact = contact[1]
-  const phone = original.match(/(0\d(?:[\s-]?\d){8})/)
-  if (phone) out.phone = phone[1]
-
-  out.name = out.client || out.address
-  return out
-}
 
 /**
  * Shrinks a photo to at most `maxSize` pixels (longest side) and returns a JPEG data URL (quality 0.8, also for HEIC sources).
@@ -3189,7 +3133,7 @@ function App() {
             } else {
               const multi = parseSpeechMulti(transcript, sectionNames, speechContext)
               const toDraft = (parsed: ParsedSpeech): BatchItem => {
-                const { unknownType: unknown, recognized: spokenNames, ...fields } = parsed
+                const { unknownType: unknown, recognized: spokenNames, named: _named, ...fields } = parsed
                 return { id: newId(), unknownType: unknown, recognized: spokenNames, draft: { ...fields, count: fields.count || '1', roofSection: fields.roofSection || defaultSection() } }
               }
               if (multi.items.length > 1) {

@@ -1,14 +1,14 @@
 // Run with: npm run test:speech
 // Checks that one recording with several defects is split per sentence, that location sentences stay out of the
 // note, that synonyms and managed properties are recognized (default lists from src/data/gebreken.json).
-import { applyLists, defaultLists, parseSpeechMulti, type SpeechContext } from '../src/lib/speech.ts'
+import { applyLists, defaultLists, parseProjectSpeech, parseSpeechMulti, type ProjectDraft, type SpeechContext } from '../src/lib/speech.ts'
 
 const lists = defaultLists()
 // A property that was added later in "Lijsten beheren"
 lists.categories.find((category) => category.name === 'Doorvoeren')!.onderdelen.find((item) => item.label === 'Lichtkoepels')!.eigenschappen.push('Transparant')
 applyLists(lists)
 
-type Expect = { component: string; defect?: string; action?: string; tags?: string[]; noteHas?: string[]; noteNot?: string[]; size?: string }
+type Expect = { category?: string; count?: string; unit?: string; component: string; defect?: string; action?: string; tags?: string[]; noteHas?: string[]; noteNot?: string[]; size?: string }
 type Case = { name: string; text: string; ctx?: SpeechContext; items: Expect[]; skipped?: string[] }
 
 const cases: Case[] = [
@@ -42,6 +42,24 @@ const cases: Case[] = [
     skipped: ['Adres is Dorpsstraat 3 in Edam.'],
   },
   {
+    name: 'tegels en dakrand: twee verschillende gebreken met eigen actie, aantal en maat',
+    text: 'De tegels liggen los en moeten vervangen worden, drie stuks. De dakrand is beschadigd en moet behandeld worden, ongeveer vier meter.',
+    items: [
+      { category: 'Ballast', component: 'Tegels', action: 'Vervangen', count: '3' },
+      { category: 'Dakranden / opgaand werk', action: 'Behandelen', size: '4', unit: 'm¹', component: 'Randafwerkingsprofielen' },
+    ],
+  },
+  {
+    name: 'één zin over twee onderdelen wordt twee gebreken (synoniemen stoeptegels, boeideel)',
+    text: 'De stoeptegels liggen los en het boeideel is beschadigd.',
+    items: [{ category: 'Ballast', component: 'Tegels' }, { category: 'Dakranden / opgaand werk', component: 'Randafwerkingsprofielen' }],
+  },
+  {
+    name: 'twee keer hetzelfde gebrek wordt één gebrek',
+    text: 'De pluvia-afvoer is lek. Later nog gezien: de pluvia-afvoer is lek.',
+    items: [{ component: 'Hemelwaterafvoeren', defect: 'De pluvia-afvoer is lek' }],
+  },
+  {
     name: 'losse maat hoort bij vorig gebrek, één gebrek blijft één',
     text: 'Plooivorming in de dakbedekking. Twaalf vierkante meter. Icopal.',
     items: [{ component: 'Plooivorming', size: '12' }],
@@ -64,12 +82,27 @@ for (const test of cases) {
     check(`${label} onderdeel ${want.component}`, got.component === want.component, `kreeg ${got.component}`)
     if (want.defect !== undefined) check(`${label} gebrek`, got.defect === want.defect, `kreeg ${got.defect}`)
     if (want.action !== undefined) check(`${label} actie ${want.action}`, got.action === want.action, `kreeg ${got.action}`)
+    if (want.category !== undefined) check(`${label} categorie ${want.category}`, got.category === want.category, `kreeg ${got.category}`)
+    if (want.count !== undefined) check(`${label} aantal ${want.count}`, got.count === want.count, `kreeg ${got.count}`)
+    if (want.unit !== undefined) check(`${label} eenheid ${want.unit}`, got.unit === want.unit, `kreeg ${got.unit}`)
     if (want.size !== undefined) check(`${label} maat ${want.size}`, got.size === want.size, `kreeg ${got.size}`)
     if (want.tags) check(`${label} eigenschappen ${want.tags.join(', ')}`, want.tags.every((tag) => got.tags.includes(tag)), `kreeg ${got.tags.join(', ')}`)
     for (const part of want.noteHas ?? []) check(`${label} opmerking bevat '${part}'`, got.note.includes(part), `kreeg '${got.note}'`)
     for (const part of want.noteNot ?? []) check(`${label} opmerking bevat niet '${part}'`, !got.note.toLowerCase().includes(part.toLowerCase()), `kreeg '${got.note}'`)
   })
   for (const part of test.skipped ?? []) check(`${test.name}: '${part}' overgeslagen`, result.skipped.includes(part), `kreeg ${JSON.stringify(result.skipped)}`)
+}
+
+// Project details from speech
+const projectCases: { text: string; want: Partial<ProjectDraft> }[] = [
+  { text: 'Nieuw project voor VVV E de Linde Kerkstraat 12 in Purmerend contactpersoon Peter de Vries 0612345678 400 vierkante meter', want: { name: 'VvE De Linde', address: 'Kerkstraat 12', city: 'Purmerend', contact: 'Peter de Vries', phone: '06 12 34 56 78', area: '400' } },
+  { text: 'Nieuw project voor v.v.e. Zonnehof Dorpsweg 7a in Edam bitumen 250 vierkante meter', want: { name: 'VvE Zonnehof', address: 'Dorpsweg 7a', city: 'Edam', roofType: 'Bitumen', area: '250' } },
+  { text: 'project voor V V E Waterlinie Parklaan 3 te Zaandam telefoon 06-87654321 pannen', want: { name: 'VvE Waterlinie', address: 'Parklaan 3', city: 'Zaandam', phone: '06 87 65 43 21', roofType: 'Schuin dak (pannen)' } },
+  { text: 'Voor basisschool de regenboog Julianaplein 21 in Hoorn EPDM', want: { name: 'Basisschool De Regenboog', address: 'Julianaplein 21', city: 'Hoorn', roofType: 'EPDM' } },
+]
+for (const test of projectCases) {
+  const got = parseProjectSpeech(test.text)
+  for (const [key, value] of Object.entries(test.want)) check(`project "${test.text.slice(0, 40)}…" ${key} = ${value}`, got[key as keyof ProjectDraft] === value, `kreeg '${got[key as keyof ProjectDraft]}'`)
 }
 
 console.log(failed ? `\n${failed} test(s) mislukt` : '\nAlle tests geslaagd')
