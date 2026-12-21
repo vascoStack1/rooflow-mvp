@@ -236,6 +236,17 @@ export function parseSpeech(text: string, sections: string[] | null = null): Par
 
   take(/aantal\s*(?:van\s*)?(\d+)(?:\s*stuks?)?/u, (m) => { out.count = m[1] }) || take(/(\d+)\s*(?:stuks?|keer)(?!\p{L})/u, (m) => { out.count = m[1] })
 
+  // A number word or digit right before a named part is its count: "drie tegels", "2 lichtkoepels", "twee losse tegels"
+  if (!out.count) {
+    const counted = new RegExp(`(?<![\\p{L}\\d])(${NUM_WORD_PATTERN}|\\d+)\\s+(?:([\\p{L}'’-]+)\\s+)?([\\p{L}'’-]+)`, 'gu')
+    for (const m of rest.matchAll(counted)) {
+      if (!(componentKeyOfWord(m[3]) || (m[2] && componentKeyOfWord(m[2])))) continue
+      out.count = NUM_WORDS[m[1]] ?? m[1]
+      rest = rest.replace(m[0], m[0].slice(m[1].length).trim() ? ` ${m[0].slice(m[1].length).trim()}` : ' ')
+      break
+    }
+  }
+
   // Action
   const actions: [RegExp, string][] = [
     [/(?<!\p{L})(?:vervang\p{L}*|(?:nieuw\p{L}*\s+)?(?:plaats|aanbrengen)\p{L}*)/u, 'Vervangen'],

@@ -68,6 +68,21 @@ const cases: Case[] = [
     items: [{ component: 'Tegels', defect: 'De aanwezige tegels liggen los', action: 'Vervangen', noteNot: ['losse', 'lossen', 'los'] }],
   },
   {
+    name: 'telwoord aan het begin van de zin is het aantal, niet de opmerking',
+    text: 'Drie tegels liggen los',
+    items: [{ component: 'Tegels', defect: 'De aanwezige tegels liggen los', count: '3', noteNot: ['drie'] }],
+  },
+  {
+    name: 'telwoorden: twee, twaalf, twintig, dertig, honderd, een',
+    text: 'twee lichtkoepels zijn gescheurd twaalf tegels liggen los twintig afvoeren zijn verstopt',
+    items: [{ component: 'Lichtkoepels', count: '2', noteNot: ['twee'] }, { component: 'Tegels', count: '12', noteNot: ['twaalf'] }, { component: 'Hemelwaterafvoeren', count: '20', noteNot: ['twintig'] }],
+  },
+  {
+    name: 'cijfer voor het onderdeel en telwoord met bijvoeglijk naamwoord',
+    text: 'Honderd losse tegels moeten vervangen worden. 4 afvoeren zijn verstopt',
+    items: [{ component: 'Tegels', count: '100', action: 'Vervangen', noteNot: ['honderd', 'losse'] }, { component: 'Hemelwaterafvoeren', count: '4', noteNot: ['4'] }],
+  },
+  {
     name: 'één zin over twee onderdelen wordt twee gebreken (synoniemen stoeptegels, boeideel)',
     text: 'De stoeptegels liggen los en het boeideel is beschadigd.',
     items: [{ category: 'Ballast', component: 'Tegels' }, { category: 'Dakranden / opgaand werk', component: 'Randafwerkingsprofielen' }],
