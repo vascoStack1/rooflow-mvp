@@ -6,9 +6,17 @@ export type Afmeting = 'lxb' | 'oppervlakte' | 'lengte' | 'geen'
 // Lists: defaults from src/data/gebreken.json (copied from "Standaard gebreken Dakheboud.xlsx"), changes are stored
 // in localStorage ("Lijsten beheren") and replace the defaults until "Terug naar standaard".
 /** measure 'count': the part is counted (Aantal is required, Afmetingen are optional) */
-export type ComponentData = { name: string; label: string; afmeting: Afmeting; measure?: 'count'; eigenschappen: string[]; gebreken: string[] }
-export type CategoryData = { id: string; name: string; materials: string[]; brands: string[]; onderdelen: ComponentData[] }
-export type ListCategory = { name: string; materialAndBrand: boolean; onderdelen: ComponentData[] }
+export type ComponentData = {
+  name: string; label: string; afmeting: Afmeting; measure?: 'count'; eigenschappen: string[]; gebreken: string[]
+  /** Fixed code (BAL-TEG): never changes when the part is renamed */
+  code?: string
+  /** Fixed code per standard defect text (BAL-TEG-01); moves along when the text is renamed */
+  gebrekCodes?: Record<string, string>
+  /** Highest defect number ever given, so a code is never used twice */
+  defectSeq?: number
+}
+export type CategoryData = { id: string; name: string; code?: string; materials: string[]; brands: string[]; onderdelen: ComponentData[] }
+export type ListCategory = { name: string; code?: string; materialAndBrand: boolean; onderdelen: ComponentData[] }
 export type ListsData = { actions: string[]; materials: ListItem[]; brands: ListItem[]; categories: ListCategory[] }
 
 export function defaultLists(): ListsData {
@@ -16,14 +24,14 @@ export function defaultLists(): ListsData {
     acties: string[]
     materialen: { name: string; aliassen: string[] }[]
     merken: { name: string; aliassen: string[] }[]
-    categories: { name: string; materiaalEnMerk: boolean; onderdelen: ComponentData[] }[]
+    categories: { name: string; code?: string; materiaalEnMerk: boolean; onderdelen: ComponentData[] }[]
   }
   const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value))
   return {
     actions: [...data.acties],
     materials: data.materialen.map((item) => ({ name: item.name, aliases: [...item.aliassen] })),
     brands: data.merken.map((item) => ({ name: item.name, aliases: [...item.aliassen] })),
-    categories: data.categories.map((category) => ({ name: category.name, materialAndBrand: category.materiaalEnMerk, onderdelen: copy(category.onderdelen) })),
+    categories: data.categories.map((category) => ({ name: category.name, code: category.code, materialAndBrand: category.materiaalEnMerk, onderdelen: copy(category.onderdelen) })),
   }
 }
 
@@ -42,6 +50,7 @@ export function applyLists(lists: ListsData) {
   CATEGORIES = lists.categories.map((category) => ({
     id: category.name,
     name: category.name,
+    code: category.code,
     materials: category.materialAndBrand ? lists.materials.map((item) => item.name) : [],
     brands: category.materialAndBrand ? lists.brands.map((item) => item.name) : [],
     onderdelen: category.onderdelen,
@@ -73,7 +82,7 @@ export type Draft = {
   suggestedType: string
 }
 
-export const EMPTY_DRAFT: Draft = { suggestedType: '', category: DEFAULT_CATEGORY, roofSection: '', component: '', defect: '', action: '', size: '', width: '', unit: '', material: '', brand: '', tags: [], count: '1', note: '' }
+export const EMPTY_DRAFT: Draft = { suggestedType: '', category: DEFAULT_CATEGORY, roofSection: '', component: '', defect: '', action: '', size: '', width: '', unit: '', material: '', brand: '', tags: [], count: '', note: '' }
 
 export const fmtNum = (n: number) => String(n).replace('.', ',')
 
@@ -546,9 +555,11 @@ export type ProjectDraft = {
   phone: string
   roofType: string
   area: string
+  /** RGS+ number (optional) */
+  rgsReference: string
   notes: string
 }
-export const EMPTY_PROJECT_DRAFT: ProjectDraft = { name: '', client: '', address: '', city: '', contact: '', phone: '', roofType: '', area: '', notes: '' }
+export const EMPTY_PROJECT_DRAFT: ProjectDraft = { name: '', client: '', address: '', city: '', contact: '', phone: '', roofType: '', area: '', rgsReference: '', notes: '' }
 
 const STREET_SUFFIX = 'straat|weg|laan|plein|kade|gracht|dijk|singel|hof|pad|steeg|plantsoen|park|dreef|baan|boulevard'
 const NAME_PARTICLES = new Set(['van', 'der', 'den', 'ter', 'ten', 'aan', 'op', 'het'])
@@ -578,6 +589,17 @@ export function parseProjectSpeech(text: string): ProjectDraft {
   if (phone) {
     out.phone = formatPhone(phone[1])
     original = original.replace(phone[0], ' ').replace(/\s+/g, ' ')
+  }
+
+  // RGS+ number: "RGS nummer 12345", "RGS+ 123-456": the digit groups after it (a group followed by a unit is the area)
+  const rgs = original.match(/(?<![\p{L}\d])rgs\s*\+?\s*-?\s*(?:nummer|nr\.?|referentie|code)?\s*(?:is\s+)?((?:[\p{L}]{0,3}\d[\p{L}\d.\/-]*)(?:\s+[\p{L}]{0,3}\d[\p{L}\d.\/-]*)*)/iu)
+  if (rgs) {
+    const groups = rgs[1].split(/\s+/)
+    const after = original.slice((rgs.index ?? 0) + rgs[0].length)
+    // The last group belongs to the area when a unit follows it ("400 vierkante meter")
+    if (groups.length > 1 && /^\s*(?:vierkante|m²|m2|m(?![\p{L}])|meter|cm|stuks?)/iu.test(`${groups[groups.length - 1]} ${after}`.slice(groups[groups.length - 1].length))) groups.pop()
+    out.rgsReference = groups.join('').replace(/[.,;]+$/, '').toUpperCase()
+    original = original.replace(rgs[0], ` ${rgs[1].slice(groups.join(' ').length)} `.trim() ? ' ' + rgs[1].split(/\s+/).slice(groups.length).join(' ') + ' ' : ' ').replace(/\s+/g, ' ')
   }
 
   // Address: the word before the house number that ends in a street suffix, plus number (and addition)
@@ -653,4 +675,77 @@ export function parseProjectSpeech(text: string): ProjectDraft {
 
   out.name ||= out.client || out.address
   return out
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// Fixed codes (Baudex): category BAL, part BAL-TEG, defect BAL-TEG-01. They never change when something is renamed.
+// ---------------------------------------------------------------------------------------------
+
+const lettersOf = (text: string) => text.normalize('NFD').replace(/[^A-Za-z]/g, '').toUpperCase()
+
+function freshCode(base: string, used: Set<string>, prefix = ''): string {
+  const letters = lettersOf(base) || 'XXX'
+  for (let start = 0; start + 3 <= letters.length; start++) {
+    const candidate = `${prefix}${letters.slice(start, start + 3)}`
+    if (!used.has(candidate)) return candidate
+  }
+  for (let n = 1; ; n++) {
+    const candidate = `${prefix}${letters.slice(0, 2).padEnd(2, 'X')}${n}`
+    if (!used.has(candidate)) return candidate
+  }
+}
+
+const sameLabel = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+/**
+ * Gives every category, part and standard defect that has no code yet one: first from the same item in the previous lists
+ * (a rename keeps its code), then from the defaults in gebreken.json, otherwise a new code.
+ */
+export function withCodes(next: ListsData, prev?: ListsData | null): ListsData {
+  const defaults = defaultLists()
+  const usedCategory = new Set(next.categories.map((category) => category.code).filter(Boolean) as string[])
+  const categories = next.categories.map((category) => {
+    const before = prev?.categories.find((item) => item.name === category.name)
+    const fixed = defaults.categories.find((item) => item.name === category.name)
+    const code = category.code ?? before?.code ?? fixed?.code ?? freshCode(category.name, usedCategory)
+    usedCategory.add(code)
+    const usedPart = new Set(category.onderdelen.map((part) => part.code).filter(Boolean) as string[])
+    const onderdelen = category.onderdelen.map((part, index) => {
+      // Same label before, else (a rename) the part at the same place when the old label is gone
+      const beforePart = (part.code ? before?.onderdelen.find((item) => item.code === part.code) : undefined)
+        ?? before?.onderdelen.find((item) => item.label === part.label)
+        ?? (before && before.onderdelen.length === category.onderdelen.length && !category.onderdelen.some((item) => item.label === before.onderdelen[index]?.label) ? before.onderdelen[index] : undefined)
+      const fixedPart = fixed?.onderdelen.find((item) => item.label === part.label)
+      const partCode = part.code ?? beforePart?.code ?? fixedPart?.code ?? `${code}-${freshCode(part.label, new Set([...usedPart].map((value) => value.split('-').pop() ?? '')))}`
+      usedPart.add(partCode)
+      const known: Record<string, string> = { ...(fixedPart?.gebrekCodes ?? {}), ...(beforePart?.gebrekCodes ?? {}), ...(part.gebrekCodes ?? {}) }
+      let seq = Math.max(part.defectSeq ?? 0, beforePart?.defectSeq ?? 0, fixedPart?.defectSeq ?? 0)
+      const used = new Set(Object.values(known))
+      const codes: Record<string, string> = {}
+      part.gebreken.forEach((text, i) => {
+        if (part.gebrekCodes?.[text]) { codes[text] = part.gebrekCodes[text]; return }
+        // A renamed text (same place, old text gone) keeps the code of the old text
+        const oldText = beforePart?.gebreken[i]
+        const renamed = beforePart && oldText && beforePart.gebreken.length === part.gebreken.length && !part.gebreken.includes(oldText) ? beforePart.gebrekCodes?.[oldText] : undefined
+        const existing = renamed ?? beforePart?.gebrekCodes?.[text] ?? fixedPart?.gebrekCodes?.[text]
+        if (existing && !Object.values(codes).includes(existing)) { codes[text] = existing; return }
+        do seq++; while (used.has(`${partCode}-${String(seq).padStart(2, '0')}`))
+        const fresh = `${partCode}-${String(seq).padStart(2, '0')}`
+        used.add(fresh)
+        codes[text] = fresh
+      })
+      for (const value of Object.values(codes)) seq = Math.max(seq, Number(value.split('-').pop()) || 0)
+      return { ...part, code: partCode, gebrekCodes: codes, defectSeq: seq }
+    })
+    return { ...category, code, onderdelen }
+  })
+  return { ...next, categories }
+}
+
+/** The fixed codes of a category / part / standard defect text (empty for own text). Uses the active lists. */
+export function codesFor(categoryName: string, componentLabel: string, defectText: string): { categoryCode: string; componentCode: string; defectCode: string } {
+  const category = CATEGORIES.find((item) => item.name === categoryName)
+  const part = category?.onderdelen.find((item) => item.label === componentLabel)
+  return { categoryCode: category?.code ?? '', componentCode: part?.code ?? '', defectCode: part?.gebrekCodes?.[defectText] ?? '' }
 }

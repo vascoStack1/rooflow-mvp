@@ -30,6 +30,8 @@ Een inspectie is een **project** in RooFlow. De volgende waarden worden afgeleid
 | `status` | Afgeleid van de gebreken van het project: `open` (nog geen gebreken), `te_controleren` (minstens één gebrek moet nog gecontroleerd worden), `gecontroleerd` (niets meer te controleren, maar nog niet alles definitief) of `definitief` (alle gebreken definitief). |
 | `datum` | Datum van het eerst geregistreerde gebrek. Zonder gebreken: de eerste afspraak, anders de aanmaakdatum van het project. Formaat `YYYY-MM-DD`. |
 | `inspecteur` | Naam en e-mailadres van de gebruiker die het project heeft aangemaakt. |
+| `rgs_referentie` | Optioneel RGS+-nummer van het project (`null` als niet ingevuld). In de lijst en in het detail. |
+| `bijgewerkt_op` | Tijdstip van de laatste wijziging aan het project, de dakvlakken, de gebreken of de foto's (ISO 8601, UTC). In de lijst en in het detail; te filteren met `updated_since`. |
 
 **Standaard** geeft de API alleen definitieve inspecties (en daarbinnen alleen definitieve gebreken). Met `?include=all` krijg je
 alles, ongeacht status. Een expliciet `status`-filter bij de lijst heft de standaard ook op.
@@ -47,6 +49,7 @@ Lijst met inspecties, nieuwste datum eerst.
 | `from`, `to` | Datumbereik (inclusief), `YYYY-MM-DD`. |
 | `address` | Deel van het adres of de plaats (niet hoofdlettergevoelig). |
 | `status` | Eén of meer statussen, komma-gescheiden: `open`, `te_controleren`, `gecontroleerd`, `definitief`. |
+| `updated_since` | Alleen inspecties met `bijgewerkt_op` op of na dit moment: een datum (`2026-12-01`) of datum met tijd (`2026-12-01T10:30:00Z`, ISO 8601). Een `+` in de tijdzone stuur je als `%2B`. Handig om alleen wijzigingen op te halen. |
 | `include` | `all`: ook niet-definitieve inspecties. |
 | `limit` | Aantal resultaten, 1 t/m 100, standaard 25. |
 | `offset` | Aantal resultaten om over te slaan, standaard 0. |
@@ -67,10 +70,12 @@ curl -s "https://<jouw-vercel-domein>/api/v1/inspections?from=2026-01-01&address
       "adres": "Damrak 1",
       "plaats": "Amsterdam",
       "opdrachtgever": "Beheer BV",
+      "rgs_referentie": "123456",
       "inspecteur": { "naam": "Jan de Vries", "email": "jan@example.nl" },
       "datum": "2026-01-02",
       "status": "definitief",
-      "aantal_gebreken": 2
+      "aantal_gebreken": 2,
+      "bijgewerkt_op": "2026-01-03T10:00:00+00:00"
     }
   ],
   "pagination": { "limit": 10, "offset": 0, "total": 1 }
@@ -109,6 +114,7 @@ curl -s "https://<jouw-vercel-domein>/api/v1/inspections/11111111-1111-4111-8111
     "daktype": "EPDM",
     "oppervlakte_m2": 120.5,
     "notities": null,
+    "rgs_referentie": "123456",
     "inspecteur": { "naam": "Jan de Vries", "email": "jan@example.nl" },
     "datum": "2026-01-02",
     "status": "definitief",
@@ -123,8 +129,11 @@ curl -s "https://<jouw-vercel-domein>/api/v1/inspections/11111111-1111-4111-8111
           {
             "id": "7c4b1f64-3b6e-4f0a-8f55-1e2d3c4b5a69",
             "categorie": "Doorvoeren",
+            "categorie_code": "DOV",
             "onderdeel": "Lichtkoepels",
+            "onderdeel_code": "DOV-LIC",
             "gebrek": "De lichtkoepel vertoont scheurvorming",
+            "gebrek_code": "DOV-LIC-01",
             "actie": "Vervangen",
             "afmetingen": {
               "type": "lengte_x_breedte",
@@ -153,13 +162,16 @@ curl -s "https://<jouw-vercel-domein>/api/v1/inspections/11111111-1111-4111-8111
 | Veld | Uitleg |
 | --- | --- |
 | `categorie` | Categorie uit de gebrekenlijst: `Ballast`, `Dakvlak plat`, `Dakranden / opgaand werk`, `Doorvoeren` of `Loodslabben / loodvervanger`. |
+| `categorie_code` | Vaste code van de categorie (bijv. `BAL`, `DVP`, `DRO`, `DOV`, `LOO`). Verandert nooit, ook niet als de categorie wordt hernoemd. |
 | `onderdeel` | Het inspectieonderdeel, bijvoorbeeld `Lichtkoepels` of `Plooivorming`. Kan leeg (`null`) zijn bij oudere gegevens. |
+| `onderdeel_code` | Vaste code van het onderdeel (bijv. `BAL-TEG`). Verandert niet bij hernoemen in Lijsten beheren; een nieuw onderdeel krijgt automatisch een nieuwe code. `null` bij oudere gegevens. |
 | `gebrek` | De standaardtekst van het gebrek, of een zelf getypte tekst. |
-| `actie` | `Vervangen`, `Repareren`, `Reinigen`, `Controleren` of `Anders`; `null` als niets gekozen is. |
-| `afmetingen` | Zie hieronder. |
+| `gebrek_code` | Vaste code van de standaardtekst (bijv. `BAL-TEG-01`). `null` bij een zelf getypte tekst of oudere gegevens. Een hernoemde tekst houdt zijn code; een nieuwe tekst krijgt een nieuwe, nooit hergebruikte code. |
+| `actie` | `Vervangen`, `Repareren`, `Reinigen`, `Controleren`, `Behandelen` of `Anders` (de lijst kan door kantoor worden aangepast); `null` als niets gekozen is. |
+| `afmetingen` | **Totaal van het gebrek**, niet per stuk (in de app staat "Afmetingen (totaal)"). Zie hieronder. Bij telbare onderdelen (bijv. tegels, lichtkoepels, afvoeren) is een afmeting optioneel en kan het type `geen` zijn. |
 | `eigenschappen` | Vrije labels, bijvoorbeeld `Driewandig`. |
 | `materiaal`, `merk` | Alleen bij dakbedekking-categorieën (bijv. `SBS bitumen`, `Icopal`). |
-| `aantal` | Aantal stuks (minimaal 1). |
+| `aantal` | Aantal stuks (minimaal 1). `null` zolang de inspecteur het niet heeft ingevuld; bij telbare onderdelen is het verplicht, dus daar is het ingevuld. Het aantal staat niet meer standaard op 1. |
 | `opmerking` | Vrije tekst van de inspecteur. |
 | `status` | `te_controleren`, `gecontroleerd` of `definitief`. |
 | `voorgesteld_type` | Gesproken gebrek dat niet in de lijst stond en door een dakdekker is voorgesteld; `null` als er geen voorstel is. |

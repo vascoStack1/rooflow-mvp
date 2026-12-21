@@ -13,14 +13,14 @@ const P3 = '33333333-3333-4333-8333-333333333333' // open
 type Row = Record<string, any>
 const tables: Record<string, Row[]> = {
   inspection_overview: [
-    { id: P1, name: 'VvE Damrak', client: 'Beheer BV', address: 'Damrak 1', city: 'Amsterdam', contact: 'A. Jansen', phone: '06', roof_type: 'EPDM', area: 120.5, notes: '', inspector_name: 'Jan de Vries', inspector_email: 'jan@x.nl', created_at: '2026-01-02T10:00:00Z', updated_at: '2026-01-03T10:00:00Z', defect_count: 2, definitief_count: 2, status: 'definitief', inspection_date: '2026-01-02' },
+    { id: P1, name: 'VvE Damrak', client: 'Beheer BV', address: 'Damrak 1', city: 'Amsterdam', contact: 'A. Jansen', phone: '06', roof_type: 'EPDM', area: 120.5, rgs_referentie: 'RGS-12345', notes: '', inspector_name: 'Jan de Vries', inspector_email: 'jan@x.nl', created_at: '2026-01-02T10:00:00Z', updated_at: '2026-01-03T10:00:00Z', defect_count: 2, definitief_count: 2, status: 'definitief', inspection_date: '2026-01-02' },
     { id: P2, name: 'School De Linde', client: '', address: 'Lindelaan 3', city: 'Purmerend', inspector_name: 'Ellen de Groot', inspector_email: 'ellen@x.nl', created_at: '2026-02-02T10:00:00Z', updated_at: '2026-02-02T10:00:00Z', defect_count: 3, definitief_count: 1, status: 'te_controleren', inspection_date: '2026-02-02' },
     { id: P3, name: 'Loods Noord', client: '', address: 'Buiksloterweg 8', city: 'Amsterdam', inspector_name: '', inspector_email: '', created_at: '2026-03-02T10:00:00Z', updated_at: '2026-03-02T10:00:00Z', defect_count: 0, definitief_count: 0, status: 'open', inspection_date: '2026-03-02' },
   ],
   roof_sections: [{ id: 's1', project_id: P1, name: 'Dakvlak A', position: 0 }, { id: 's2', project_id: P1, name: 'Dakvlak B', position: 1 }],
   defects: [
-    { id: 'd1', project_id: P1, roof_section_id: 's1', roof_section_name: 'Dakvlak A', category: 'Doorvoeren', component: 'Lichtkoepels', defect: 'De lichtkoepel vertoont scheurvorming', action: 'Vervangen', size: 100, width: 80, unit: 'cm', tags: ['Driewandig', 'Helder'], material: '', brand: '', count: 1, note: 'Kozijn rot', status: 'Definitief', photo_path: `${P1}/d1.jpg`, suggested_type: '', created_at: '2026-01-02T11:00:00Z' },
-    { id: 'd2', project_id: P1, roof_section_id: null, roof_section_name: 'Dakvlak C', category: 'Dakvlak plat', component: 'Plooivorming', defect: 'Plooien', action: 'Repareren', size: 12, width: null, unit: 'm²', tags: [], material: 'SBS bitumen', brand: 'Icopal', count: 1, note: '', status: 'Definitief', photo_path: null, suggested_type: 'lekt', created_at: '2026-01-02T12:00:00Z' },
+    { id: 'd1', project_id: P1, roof_section_id: 's1', roof_section_name: 'Dakvlak A', category: 'Doorvoeren', category_code: 'DOV', component_code: 'DOV-LIC', defect_code: 'DOV-LIC-01', component: 'Lichtkoepels', defect: 'De lichtkoepel vertoont scheurvorming', action: 'Vervangen', size: 100, width: 80, unit: 'cm', tags: ['Driewandig', 'Helder'], material: '', brand: '', count: 1, note: 'Kozijn rot', status: 'Definitief', photo_path: `${P1}/d1.jpg`, suggested_type: '', created_at: '2026-01-02T11:00:00Z' },
+    { id: 'd2', project_id: P1, roof_section_id: null, roof_section_name: 'Dakvlak C', category: 'Dakvlak plat', component: 'Plooivorming', defect: 'Plooien', action: 'Repareren', size: 12, width: null, unit: 'm²', tags: [], material: 'SBS bitumen', brand: 'Icopal', count: null, note: '', status: 'Definitief', photo_path: null, suggested_type: 'lekt', created_at: '2026-01-02T12:00:00Z' },
     { id: 'd3', project_id: P2, roof_section_id: null, roof_section_name: 'Dakvlak 1', category: 'Ballast', component: 'Grind', defect: 'Vervuild', action: '', size: 0, width: null, unit: '', tags: [], material: '', brand: '', count: 1, note: '', status: 'Te controleren', photo_path: null, suggested_type: '', created_at: '2026-02-02T11:00:00Z' },
   ],
 }
@@ -94,7 +94,7 @@ r = await call('/api/v1/other'); check('unknown endpoint -> 404', r.status === 4
 
 // list
 r = await call('/api/v1/inspections'); check('default list: only definitief', r.status === 200 && r.json.data.length === 1 && r.json.data[0].id === P1 && r.json.data[0].status === 'definitief', r.json)
-check('list item fields', JSON.stringify(Object.keys(r.json.data[0])) === JSON.stringify(['id', 'projectnaam', 'adres', 'plaats', 'opdrachtgever', 'inspecteur', 'datum', 'status', 'aantal_gebreken']) && r.json.data[0].inspecteur.naam === 'Jan de Vries' && r.json.data[0].aantal_gebreken === 2, r.json.data[0])
+check('list item fields', JSON.stringify(Object.keys(r.json.data[0])) === JSON.stringify(['id', 'projectnaam', 'adres', 'plaats', 'opdrachtgever', 'rgs_referentie', 'inspecteur', 'datum', 'status', 'aantal_gebreken', 'bijgewerkt_op']) && r.json.data[0].inspecteur.naam === 'Jan de Vries' && r.json.data[0].aantal_gebreken === 2 && r.json.data[0].rgs_referentie === 'RGS-12345' && r.json.data[0].bijgewerkt_op === '2026-01-03T10:00:00Z', r.json.data[0])
 check('rate limit headers', r.headers['x-ratelimit-limit'] === 60 && typeof r.headers['x-ratelimit-remaining'] === 'number', r.headers)
 check('no store / nosniff', r.headers['cache-control'] === 'no-store' && r.headers['x-content-type-options'] === 'nosniff', r.headers)
 r = await call('/api/v1/inspections?include=all'); check('include=all: 3 projects', r.json.data.length === 3 && r.json.pagination.total === 3, r.json.pagination)
@@ -113,16 +113,27 @@ r = await call('/api/v1/inspections?status=bogus'); check('bad status -> 400', r
 r = await call('/api/v1/inspections?include=nope'); check('bad include -> 400', r.status === 400, r.json)
 r = await call('/api/v1/inspections?include=all&inspector=%2C%28%29%2A'); check('filter syntax characters are harmless', r.status === 200, r.json)
 
+// updated_since (bijgewerkt_op of the inspection)
+r = await call('/api/v1/inspections?include=all&updated_since=2026-02-01'); check('updated_since date: projects updated from that day', r.json.data.length === 2 && !r.json.data.some((x: any) => x.id === P1), r.json)
+r = await call('/api/v1/inspections?include=all&updated_since=2026-02-02T10:00:00Z'); check('updated_since date-time (inclusive)', r.json.data.length === 2, r.json)
+r = await call('/api/v1/inspections?include=all&updated_since=2026-02-02T10:00:01Z'); check('updated_since date-time (just after)', r.json.data.length === 1 && r.json.data[0].id === P3, r.json)
+r = await call('/api/v1/inspections?include=all&updated_since=2026-02-02T12:00:00%2B02:00'); check('updated_since with offset +02:00', r.json.data.length === 2, r.json)
+r = await call('/api/v1/inspections?include=all&updated_since=2026-02-02T12:00:00 02:00'); check('updated_since with a "+" that became a space', r.status === 200 && r.json.data.length === 2, r.json)
+r = await call('/api/v1/inspections?updated_since=gisteren'); check('bad updated_since -> 400', r.status === 400 && r.json.error.code === 'invalid_parameter', r.json)
+
 // detail
 r = await call(`/api/v1/inspections/${P1}`)
 const d = r.json?.data
 check('detail 200', r.status === 200 && d.id === P1 && d.projectnaam === 'VvE Damrak' && d.oppervlakte_m2 === 120.5, r.json)
+check('detail: rgs_referentie and bijgewerkt_op', d.rgs_referentie === 'RGS-12345' && d.bijgewerkt_op === '2026-01-03T10:00:00Z', [d.rgs_referentie, d.bijgewerkt_op])
 check('detail: roof sections (incl. one without a row)', d.dakvlakken.map((s: any) => s.naam).join() === 'Dakvlak A,Dakvlak B,Dakvlak C', d.dakvlakken.map((s: any) => s.naam))
 const lk = d.dakvlakken[0].gebreken[0]
 check('defect fields', lk.categorie === 'Doorvoeren' && lk.onderdeel === 'Lichtkoepels' && lk.actie === 'Vervangen' && lk.eigenschappen.join() === 'Driewandig,Helder' && lk.opmerking === 'Kozijn rot' && lk.status === 'definitief', lk)
+check('defect codes', lk.categorie_code === 'DOV' && lk.onderdeel_code === 'DOV-LIC' && lk.gebrek_code === 'DOV-LIC-01', lk)
 check('measures lengte x breedte', lk.afmetingen.type === 'lengte_x_breedte' && lk.afmetingen.lengte.eenheid === 'cm' && lk.afmetingen.breedte.waarde === 80, lk.afmetingen)
 const plooi = d.dakvlakken[2].gebreken[0]
 check('measures oppervlakte + material/brand + suggestion', plooi.afmetingen.type === 'oppervlakte' && plooi.afmetingen.oppervlakte.eenheid === 'm2' && plooi.materiaal === 'SBS bitumen' && plooi.merk === 'Icopal' && plooi.voorgesteld_type === 'lekt', plooi)
+check('no codes -> null, count empty -> aantal null', d.dakvlakken[2].gebreken[0].gebrek_code === null && d.dakvlakken[2].gebreken[0].aantal === null && lk.aantal === 1, [d.dakvlakken[2].gebreken[0].gebrek_code, d.dakvlakken[2].gebreken[0].aantal, lk.aantal])
 check('signed photo url', lk.foto_url === `https://signed.example/${P1}/d1.jpg?token=abc` && plooi.foto_url === null, lk.foto_url)
 r = await call(`/api/v1/inspections/${P2}`); check('non-definitief detail -> 404 by default', r.status === 404 && r.json.error.code === 'not_found', r.json)
 r = await call(`/api/v1/inspections/${P2}?include=all`); check('include=all detail', r.status === 200 && r.json.data.dakvlakken[0].gebreken.length === 1 && r.json.data.dakvlakken[0].gebreken[0].afmetingen.type === 'geen', r.json)

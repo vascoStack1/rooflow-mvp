@@ -90,6 +90,21 @@ function dateParam(params: URLSearchParams, name: string): string | undefined {
   return value
 }
 
+/** A date or a date-time (ISO 8601, e.g. 2026-12-01 or 2026-12-01T10:30:00Z), returned as an ISO timestamp. */
+function dateTimeParam(params: URLSearchParams, name: string): string | undefined {
+  const raw = params.get(name)
+  if (raw === null || raw === '') return undefined
+  // A "+" in a query string arrives as a space ("...T10:00:00 02:00"): put it back
+  const value = raw.trim().replace(/^(\d{4}-\d{2}-\d{2}T[\d:.]+) (\d{2}:?\d{2})$/, '$1+$2')
+  const match = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(Z|[+-]\d{2}:?\d{2})?)?$/i.exec(value)
+  const zone = (match?.[3] ?? 'Z').replace(/^([+-]\d{2})(\d{2})$/, '$1:$2')
+  const date = match ? new Date(match[2] ? `${match[1]}T${match[2]}${zone}` : `${match[1]}T00:00:00Z`) : null
+  if (!date || Number.isNaN(date.getTime())) {
+    throw new ParamError(`Parameter '${name}' moet een datum of datum met tijd zijn in ISO 8601, bijvoorbeeld 2026-12-01 of 2026-12-01T10:30:00Z.`)
+  }
+  return date.toISOString()
+}
+
 function intParam(params: URLSearchParams, name: string, fallback: number, min: number, max: number): number {
   const value = params.get(name)
   if (value === null || value === '') return fallback
@@ -120,14 +135,17 @@ function defectOut(row: Row, photoUrls: Map<string, string>) {
   return {
     id: row.id,
     categorie: row.category,
+    categorie_code: row.category_code || null,
     onderdeel: row.component || null,
+    onderdeel_code: row.component_code || null,
     gebrek: row.defect || null,
+    gebrek_code: row.defect_code || null,
     actie: row.action || null,
     afmetingen: measures(row),
     eigenschappen: Array.isArray(row.tags) ? row.tags : [],
     materiaal: row.material || null,
     merk: row.brand || null,
-    aantal: row.count ?? 1,
+    aantal: row.count ?? null,
     opmerking: row.note || null,
     status: DEFECT_STATUS_CODE[row.status] ?? row.status,
     voorgesteld_type: row.suggested_type || null,
@@ -153,6 +171,7 @@ async function listInspections(client: SupabaseClient, params: URLSearchParams, 
   const date = dateParam(params, 'date')
   const from = dateParam(params, 'from')
   const to = dateParam(params, 'to')
+  const updatedSince = dateTimeParam(params, 'updated_since')
   const statusParam = params.get('status')
   const statuses = statusParam ? statusParam.split(',').map((item) => item.trim()).filter(Boolean) : []
   if (statuses.some((item) => !STATUSES.includes(item))) throw new ParamError(`Parameter 'status' moet een of meer van deze waarden zijn: ${STATUSES.join(', ')}.`)
@@ -164,6 +183,7 @@ async function listInspections(client: SupabaseClient, params: URLSearchParams, 
   if (date) query = query.eq('inspection_date', date)
   if (from) query = query.gte('inspection_date', from)
   if (to) query = query.lte('inspection_date', to)
+  if (updatedSince) query = query.gte('updated_at', updatedSince)
   const who = searchText(params.get('inspector') ?? '')
   if (who) query = query.or(`inspector_name.ilike.*${who}*,inspector_email.ilike.*${who}*`)
   const where = searchText(params.get('address') ?? '')
@@ -179,10 +199,12 @@ async function listInspections(client: SupabaseClient, params: URLSearchParams, 
       adres: row.address || null,
       plaats: row.city || null,
       opdrachtgever: row.client || null,
+      rgs_referentie: row.rgs_referentie || null,
       inspecteur: inspector(row),
       datum: row.inspection_date,
       status: row.status,
       aantal_gebreken: onlyFinal ? row.definitief_count : row.defect_count,
+      bijgewerkt_op: row.updated_at,
     })),
     pagination: { limit, offset, total: count ?? (data ?? []).length },
   })
@@ -239,6 +261,7 @@ async function getInspection(client: SupabaseClient, rawId: string, params: URLS
       telefoon: project.phone || null,
       daktype: project.roof_type || null,
       oppervlakte_m2: project.area == null ? null : Number(project.area),
+      rgs_referentie: project.rgs_referentie || null,
       notities: project.notes || null,
       inspecteur: inspector(project),
       datum: project.inspection_date,

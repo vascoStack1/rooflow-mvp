@@ -1,7 +1,7 @@
 // Run with: npm run test:speech
 // Checks that one recording with several defects is split per sentence, that location sentences stay out of the
 // note, that synonyms and managed properties are recognized (default lists from src/data/gebreken.json).
-import { applyLists, defaultLists, parseProjectSpeech, parseSpeechMulti, type ProjectDraft, type SpeechContext } from '../src/lib/speech.ts'
+import { applyLists, codesFor, defaultLists, withCodes, parseProjectSpeech, parseSpeechMulti, type ProjectDraft, type SpeechContext } from '../src/lib/speech.ts'
 
 const lists = defaultLists()
 // A property that was added later in "Lijsten beheren"
@@ -133,6 +133,8 @@ const projectCases: { text: string; want: Partial<ProjectDraft> }[] = [
   { text: 'project voor V V E Waterlinie Parklaan 3 te Zaandam telefoon 06-87654321 pannen', want: { name: 'VvE Waterlinie', address: 'Parklaan 3', city: 'Zaandam', phone: '06 87 65 43 21', roofType: 'Schuin dak (pannen)' } },
   { text: 'Nieuw project voor VV de Linde Kerkstraat 12 in Purmerend', want: { name: 'VvE De Linde', address: 'Kerkstraat 12', city: 'Purmerend' } },
   { text: 'Nieuw project voor VVE Zonnehof Dorpsweg 7a in Edam', want: { name: 'VvE Zonnehof', address: 'Dorpsweg 7a' } },
+  { text: 'Nieuw project voor VvE De Linde Kerkstraat 12 in Purmerend RGS nummer 123456 400 vierkante meter', want: { name: 'VvE De Linde', address: 'Kerkstraat 12', rgsReference: '123456', area: '400' } },
+  { text: 'project voor VvE Zon Dorpsweg 7 in Edam RGS+ nummer 12-345 contactpersoon Peter de Vries', want: { rgsReference: '12-345', contact: 'Peter de Vries' } },
   { text: 'Voor basisschool de regenboog Julianaplein 21 in Hoorn EPDM', want: { name: 'Basisschool De Regenboog', address: 'Julianaplein 21', city: 'Hoorn', roofType: 'EPDM' } },
 ]
 for (const test of projectCases) {
@@ -147,6 +149,55 @@ for (const label of ['Lichtkoepels', 'Hemelwaterafvoeren']) {
   const component = lists.categories.find((category) => category.name === 'Doorvoeren')!.onderdelen.find((item) => item.label === label)!
   check(`${label} is telbaar`, component.measure === 'count', JSON.stringify(component.measure))
 }
+
+// Fixed codes (Baudex)
+const fixed = codesFor('Ballast', 'Tegels', 'De aanwezige tegels liggen los')
+check('codes: Ballast / Tegels / los = BAL, BAL-TEG, BAL-TEG-01', fixed.categoryCode === 'BAL' && fixed.componentCode === 'BAL-TEG' && /^BAL-TEG-\d\d$/.test(fixed.defectCode), JSON.stringify(fixed))
+check('codes: own text has no defect code', codesFor('Ballast', 'Tegels', 'Eigen tekst').defectCode === '', '')
+{
+  const before = defaultLists()
+  const start = withCodes(before)
+  const ballast = (data: typeof start) => data.categories.find((category) => category.name === 'Ballast')!
+  const teg = (data: typeof start) => ballast(data).onderdelen.find((part) => part.label === 'Tegels')
+  const code = teg(start)!.code
+  const gebrek = teg(start)!.gebreken[0]
+  const gebrekCode = teg(start)!.gebrekCodes![gebrek]
+  // Like the editor: one change at a time. Rename a part and a defect text first ...
+  const edited = JSON.parse(JSON.stringify(start)) as typeof start
+  const part = teg(edited)!
+  part.label = 'Dakplaten'
+  part.name = 'Dakplaten'
+  part.gebreken[0] = 'Aangepaste tekst van het eerste gebrek'
+  const renamedLists = withCodes(edited, start)
+  // ... then add a new defect and a new part
+  const grown = JSON.parse(JSON.stringify(renamedLists)) as typeof start
+  ballast(grown).onderdelen.find((item) => item.label === 'Dakplaten')!.gebreken.push('Nieuw gebrek')
+  ballast(grown).onderdelen.push({ name: 'Nieuw onderdeel', label: 'Nieuw onderdeel', afmeting: 'oppervlakte', eigenschappen: [], gebreken: ['Eerste'] })
+  const after = withCodes(grown, renamedLists)
+  const renamed = ballast(after).onderdelen.find((item) => item.label === 'Dakplaten')!
+  check('codes: renamed part keeps its code', renamed.code === code, renamed.code)
+  check('codes: renamed defect text keeps its code', renamed.gebrekCodes![renamed.gebreken[0]] === gebrekCode, JSON.stringify(renamed.gebrekCodes))
+  const newDefect = renamed.gebrekCodes!['Nieuw gebrek']
+  check('codes: new defect gets a new, unused code', Boolean(newDefect) && !Object.entries(renamed.gebrekCodes!).some(([text, value]) => text !== 'Nieuw gebrek' && value === newDefect), newDefect)
+  const nieuw = ballast(after).onderdelen.find((item) => item.label === 'Nieuw onderdeel')!
+  check('codes: new part gets a code with the category prefix', /^BAL-[A-Z0-9]+$/.test(nieuw.code ?? '') && nieuw.code !== code && nieuw.gebrekCodes!.Eerste === `${nieuw.code}-01`, `${nieuw.code} ${JSON.stringify(nieuw.gebrekCodes)}`)
+  // Delete the newest defect and add another: the number is not used again
+  const deleted = JSON.parse(JSON.stringify(after)) as typeof after
+  const partAfter = ballast(deleted).onderdelen.find((item) => item.label === 'Dakplaten')!
+  partAfter.gebreken = partAfter.gebreken.filter((text) => text !== 'Nieuw gebrek')
+  const removed = withCodes(deleted, after)
+  const added = JSON.parse(JSON.stringify(removed)) as typeof after
+  ballast(added).onderdelen.find((item) => item.label === 'Dakplaten')!.gebreken.push('Nog een gebrek')
+  const again = withCodes(added, removed)
+  const reused = ballast(again).onderdelen.find((item) => item.label === 'Dakplaten')!.gebrekCodes!['Nog een gebrek']
+  check('codes: a deleted defect code is not reused', reused !== newDefect && Boolean(reused), `${reused} vs ${newDefect}`)
+  // An old list without codes gets the standard codes by name
+  const old = JSON.parse(JSON.stringify(before)) as typeof before
+  for (const category of old.categories) { delete category.code; for (const item of category.onderdelen) { delete item.code; delete item.gebrekCodes; delete item.defectSeq } }
+  check('codes: old list without codes gets the standard ones', teg(withCodes(old))!.code === code && teg(withCodes(old))!.gebrekCodes![gebrek] === gebrekCode, '')
+}
+// Count stays empty until the inspector fills it in
+check('count is empty by default', parseSpeechMulti('De pluvia-afvoer is lek').items[0].count === '', parseSpeechMulti('De pluvia-afvoer is lek').items[0].count)
 
 console.log(failed ? `\n${failed} test(s) mislukt` : '\nAlle tests geslaagd')
 process.exit(failed ? 1 : 0)

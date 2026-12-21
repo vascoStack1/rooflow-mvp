@@ -88,22 +88,30 @@
  ],
  "categories": [
   {
-   "id": "ballast",
    "name": "Ballast",
+   "code": "BAL",
+   "id": "ballast",
    "onderdelen": [
     {
      "name": "Grind",
      "label": "Grind",
+     "code": "BAL-GRI",
      "afmeting": "oppervlakte",
      "eigenschappen": [],
      "gebreken": [
       "Het dakgrind is zwaar vervuild",
       "Het dakgrind is niet gelijkmatig verspreid over het dakvlak"
-     ]
+     ],
+     "gebrekCodes": {
+      "Het dakgrind is zwaar vervuild": "BAL-GRI-01",
+      "Het dakgrind is niet gelijkmatig verspreid over het dakvlak": "BAL-GRI-02"
+     },
+     "defectSeq": 2
     },
     {
      "name": "Tegels",
      "label": "Tegels",
+     "code": "BAL-TEG",
      "afmeting": "oppervlakte",
      "measure": "count",
      "eigenschappen": [],
@@ -112,144 +120,225 @@
       "De aanwezige tegels staan koud op het dak",
       "Er is een gebroken tegel geconstateerd",
       "De aanwezige tegels zijn glad door vervuiling"
-     ]
+     ],
+     "gebrekCodes": {
+      "De aanwezige tegels liggen los": "BAL-TEG-01",
+      "De aanwezige tegels staan koud op het dak": "BAL-TEG-02",
+      "Er is een gebroken tegel geconstateerd": "BAL-TEG-03",
+      "De aanwezige tegels zijn glad door vervuiling": "BAL-TEG-04"
+     },
+     "defectSeq": 4
     }
    ],
    "materiaalEnMerk": false
   },
   {
-   "id": "dakvlak-plat",
    "name": "Dakvlak plat",
+   "code": "DVP",
+   "id": "dakvlak-plat",
    "onderdelen": [
     {
      "name": "Plooivorming",
      "label": "Plooivorming",
+     "code": "DVP-PLO",
      "afmeting": "oppervlakte",
      "eigenschappen": [],
      "gebreken": [
       "In de dakbedekking is duidelijke plooivorming zichtbaar.",
       "De dakbaan heeft zich vervormd door krimpwerking"
-     ]
+     ],
+     "gebrekCodes": {
+      "In de dakbedekking is duidelijke plooivorming zichtbaar.": "DVP-PLO-01",
+      "De dakbaan heeft zich vervormd door krimpwerking": "DVP-PLO-02"
+     },
+     "defectSeq": 2
     },
     {
      "name": "Blaasvorming",
      "label": "Blaasvorming",
+     "code": "DVP-BLA",
      "afmeting": "lxb",
      "eigenschappen": [],
      "gebreken": [
       "Er is een luchtblaas in de dakbedekking geconstateerd",
       "Er is een waterblaas in de dakbedekking geconstateerd"
-     ]
+     ],
+     "gebrekCodes": {
+      "Er is een luchtblaas in de dakbedekking geconstateerd": "DVP-BLA-01",
+      "Er is een waterblaas in de dakbedekking geconstateerd": "DVP-BLA-02"
+     },
+     "defectSeq": 2
     },
     {
      "name": "Vervuiling",
      "label": "Vervuiling",
+     "code": "DVP-VER",
      "afmeting": "oppervlakte",
      "eigenschappen": [],
      "gebreken": [
       "Het dakvlak is sterk vervuild met mos, waardoor de afwatering wordt belemmerd",
       "Er is overmatig veel vervuiling door bladval geconstateerd",
       "Er is overmatig veel vervuiling geconstateerd"
-     ]
+     ],
+     "gebrekCodes": {
+      "Het dakvlak is sterk vervuild met mos, waardoor de afwatering wordt belemmerd": "DVP-VER-01",
+      "Er is overmatig veel vervuiling door bladval geconstateerd": "DVP-VER-02",
+      "Er is overmatig veel vervuiling geconstateerd": "DVP-VER-03"
+     },
+     "defectSeq": 3
     },
     {
      "name": "Wateraccumulatie / waterhuishouding",
      "label": "Wateraccumulatie / waterhuishouding",
+     "code": "DVP-WAT",
      "afmeting": "oppervlakte",
      "eigenschappen": [],
      "gebreken": [
       "Het afschot van het dak is onvoldoende",
       "Het dakvlak is plaatselijk verzakt",
       "De afvoer bevindt zich niet op het laagste punt van het dakvlak"
-     ]
+     ],
+     "gebrekCodes": {
+      "Het afschot van het dak is onvoldoende": "DVP-WAT-01",
+      "Het dakvlak is plaatselijk verzakt": "DVP-WAT-02",
+      "De afvoer bevindt zich niet op het laagste punt van het dakvlak": "DVP-WAT-03"
+     },
+     "defectSeq": 3
     },
     {
      "name": "Craquelé",
      "label": "Craquelé",
+     "code": "DVP-CRA",
      "afmeting": "oppervlakte",
      "eigenschappen": [],
      "gebreken": [
       "De dakbedekking vertoont plaatselijk fijne scheurtjes in de toplaag",
       "De dakbedekking vertoont over het gehele dakvlak fijne scheurtjes in de toplaag"
-     ]
+     ],
+     "gebrekCodes": {
+      "De dakbedekking vertoont plaatselijk fijne scheurtjes in de toplaag": "DVP-CRA-01",
+      "De dakbedekking vertoont over het gehele dakvlak fijne scheurtjes in de toplaag": "DVP-CRA-02"
+     },
+     "defectSeq": 2
     },
     {
      "name": "Mudcurling",
      "label": "Mudcurling",
+     "code": "DVP-MUD",
      "afmeting": "oppervlakte",
      "eigenschappen": [],
      "gebreken": [
       "Er is plaatselijk krulvorming door vocht en veroudering geconstateerd",
       "Over het gehele dakvlak is krulvorming door vocht en veroudering zichtbaar"
-     ]
+     ],
+     "gebrekCodes": {
+      "Er is plaatselijk krulvorming door vocht en veroudering geconstateerd": "DVP-MUD-01",
+      "Over het gehele dakvlak is krulvorming door vocht en veroudering zichtbaar": "DVP-MUD-02"
+     },
+     "defectSeq": 2
     },
     {
      "name": "Pimpling",
      "label": "Pimpling",
+     "code": "DVP-PIM",
      "afmeting": "oppervlakte",
      "eigenschappen": [],
      "gebreken": [
       "De dakbedekking vertoont plaatselijk kleine bultjes in de toplaag",
       "De dakbedekking vertoont over het gehele dakvlak kleine bultjes in de toplaag"
-     ]
+     ],
+     "gebrekCodes": {
+      "De dakbedekking vertoont plaatselijk kleine bultjes in de toplaag": "DVP-PIM-01",
+      "De dakbedekking vertoont over het gehele dakvlak kleine bultjes in de toplaag": "DVP-PIM-02"
+     },
+     "defectSeq": 2
     },
     {
      "name": "Krimp in banen",
      "label": "Krimp in banen",
+     "code": "DVP-KRI",
      "afmeting": "lengte",
      "eigenschappen": [],
      "gebreken": [
       "De naden van de dakbedekking zijn plaatselijk opengetrokken",
       "De dakbedekking staat onder spanning door krimp"
-     ]
+     ],
+     "gebrekCodes": {
+      "De naden van de dakbedekking zijn plaatselijk opengetrokken": "DVP-KRI-01",
+      "De dakbedekking staat onder spanning door krimp": "DVP-KRI-02"
+     },
+     "defectSeq": 2
     },
     {
      "name": "Vloeibare afdichting / kitwerk 2",
      "label": "Vloeibare afdichting / kitwerk",
+     "code": "DVP-VLO",
      "afmeting": "lengte",
      "eigenschappen": [],
      "gebreken": [
       "De coating is uitgedroogd en vertoont scheuren",
       "Het kitwerk is plaatselijk verhard of laat los",
       "De kitranden hebben hun hechting verloren"
-     ]
+     ],
+     "gebrekCodes": {
+      "De coating is uitgedroogd en vertoont scheuren": "DVP-VLO-01",
+      "Het kitwerk is plaatselijk verhard of laat los": "DVP-VLO-02",
+      "De kitranden hebben hun hechting verloren": "DVP-VLO-03"
+     },
+     "defectSeq": 3
     },
     {
      "name": "Veroudering",
      "label": "Veroudering",
+     "code": "DVP-VRD",
      "afmeting": "oppervlakte",
      "eigenschappen": [],
      "gebreken": [
       "De dakbedekking vertoont duidelijke sporen van ouderdom"
-     ]
+     ],
+     "gebrekCodes": {
+      "De dakbedekking vertoont duidelijke sporen van ouderdom": "DVP-VRD-01"
+     },
+     "defectSeq": 1
     },
     {
      "name": "Algehele indruk",
      "label": "Algehele indruk",
+     "code": "DVP-ALG",
      "afmeting": "oppervlakte",
      "eigenschappen": [],
-     "gebreken": []
+     "gebreken": [],
+     "gebrekCodes": {},
+     "defectSeq": 0
     }
    ],
    "materiaalEnMerk": true
   },
   {
-   "id": "dakranden-opgaand-werk",
    "name": "Dakranden / opgaand werk",
+   "code": "DRO",
+   "id": "dakranden-opgaand-werk",
    "onderdelen": [
     {
      "name": "Plooivorming",
      "label": "Plooivorming",
+     "code": "DRO-PLO",
      "afmeting": "lengte",
      "eigenschappen": [],
      "gebreken": [
       "In de opstandstrook is duidelijke plooivorming zichtbaar",
       "In de randstrook is duidelijke plooivorming zichtbaar"
-     ]
+     ],
+     "gebrekCodes": {
+      "In de opstandstrook is duidelijke plooivorming zichtbaar": "DRO-PLO-01",
+      "In de randstrook is duidelijke plooivorming zichtbaar": "DRO-PLO-02"
+     },
+     "defectSeq": 2
     },
     {
      "name": "Blaasvorming",
      "label": "Blaasvorming",
+     "code": "DRO-BLA",
      "afmeting": "lxb",
      "eigenschappen": [],
      "gebreken": [
@@ -257,41 +346,67 @@
       "Er is een waterblaas in de opstandstrook geconstateerd",
       "In de randstrook is een luchtblaas aanwezig",
       "Er is een waterblaas in de randstrook geconstateerd"
-     ]
+     ],
+     "gebrekCodes": {
+      "In de opstandstrook is een luchtblaas aanwezig": "DRO-BLA-01",
+      "Er is een waterblaas in de opstandstrook geconstateerd": "DRO-BLA-02",
+      "In de randstrook is een luchtblaas aanwezig": "DRO-BLA-03",
+      "Er is een waterblaas in de randstrook geconstateerd": "DRO-BLA-04"
+     },
+     "defectSeq": 4
     },
     {
      "name": "Loszittende stroken",
      "label": "Loszittende stroken",
+     "code": "DRO-LOS",
      "afmeting": "lengte",
      "eigenschappen": [],
      "gebreken": [
       "De opstandstrook heeft plaatselijk zijn hechting verloren",
       "De randstrook heeft plaatselijk zijn hechting verloren"
-     ]
+     ],
+     "gebrekCodes": {
+      "De opstandstrook heeft plaatselijk zijn hechting verloren": "DRO-LOS-01",
+      "De randstrook heeft plaatselijk zijn hechting verloren": "DRO-LOS-02"
+     },
+     "defectSeq": 2
     },
     {
      "name": "Uitzakken stroken",
      "label": "Uitzakken stroken",
+     "code": "DRO-UIT",
      "afmeting": "lengte",
      "eigenschappen": [],
      "gebreken": [
       "De opstandstrook is naar beneden gezakt",
       "De randstrook is naar beneden gezakt"
-     ]
+     ],
+     "gebrekCodes": {
+      "De opstandstrook is naar beneden gezakt": "DRO-UIT-01",
+      "De randstrook is naar beneden gezakt": "DRO-UIT-02"
+     },
+     "defectSeq": 2
     },
     {
      "name": "Craquelé 2",
      "label": "Craquelé",
+     "code": "DRO-CRA",
      "afmeting": "lengte",
      "eigenschappen": [],
      "gebreken": [
       "De opstandstrook vertoont plaatselijk fijne scheurtjes",
       "De randstrook vertoont plaatselijk fijne scheurtjes"
-     ]
+     ],
+     "gebrekCodes": {
+      "De opstandstrook vertoont plaatselijk fijne scheurtjes": "DRO-CRA-01",
+      "De randstrook vertoont plaatselijk fijne scheurtjes": "DRO-CRA-02"
+     },
+     "defectSeq": 2
     },
     {
      "name": "Randafwerkingsprofielen",
      "label": "Randafwerkingsprofielen",
+     "code": "DRO-RAN",
      "afmeting": "lengte",
      "eigenschappen": [],
      "gebreken": [
@@ -307,25 +422,45 @@
       "De soldeernaden van de zinken deklijst zijn lek",
       "De betonnen afdekker is beschadigd",
       "De kitnaden van de betonnen afdekker zijn vergaan"
-     ]
+     ],
+     "gebrekCodes": {
+      "De aluminium daktrim is losgeraakt": "DRO-RAN-01",
+      "De aluminium daktrim is beschadigd": "DRO-RAN-02",
+      "De monotrim is losgeraakt": "DRO-RAN-03",
+      "De monotrim is beschadigd": "DRO-RAN-04",
+      "De kitnaden van de monotrim zijn vergaan": "DRO-RAN-05",
+      "De dakrandkap is losgeraakt": "DRO-RAN-06",
+      "De dakrandkap is beschadigd": "DRO-RAN-07",
+      "De zinken deklijst is losgeraakt": "DRO-RAN-08",
+      "De zinken deklijst is beschadigd": "DRO-RAN-09",
+      "De soldeernaden van de zinken deklijst zijn lek": "DRO-RAN-10",
+      "De betonnen afdekker is beschadigd": "DRO-RAN-11",
+      "De kitnaden van de betonnen afdekker zijn vergaan": "DRO-RAN-12"
+     },
+     "defectSeq": 12
     },
     {
      "name": "Algehele indruk opgaand werk",
      "label": "Algehele indruk opgaand werk",
+     "code": "DRO-ALG",
      "afmeting": "lengte",
      "eigenschappen": [],
-     "gebreken": []
+     "gebreken": [],
+     "gebrekCodes": {},
+     "defectSeq": 0
     }
    ],
    "materiaalEnMerk": true
   },
   {
-   "id": "doorvoeren",
    "name": "Doorvoeren",
+   "code": "DOV",
+   "id": "doorvoeren",
    "onderdelen": [
     {
      "name": "Hemelwaterafvoeren",
      "label": "Hemelwaterafvoeren",
+     "code": "DOV-HEM",
      "afmeting": "geen",
      "measure": "count",
      "eigenschappen": [],
@@ -336,22 +471,38 @@
       "De afvoer is niet voorzien van een tegelbladvanger",
       "De afvoer is niet voorzien van een boldraadrooster",
       "De pluvia-afvoer is verstopt"
-     ]
+     ],
+     "gebrekCodes": {
+      "De afvoer is verstopt": "DOV-HEM-01",
+      "De pluvia-afvoer is lek": "DOV-HEM-02",
+      "De aansluiting van de afvoer is gescheurd of lek": "DOV-HEM-03",
+      "De afvoer is niet voorzien van een tegelbladvanger": "DOV-HEM-04",
+      "De afvoer is niet voorzien van een boldraadrooster": "DOV-HEM-05",
+      "De pluvia-afvoer is verstopt": "DOV-HEM-06"
+     },
+     "defectSeq": 6
     },
     {
      "name": "Noodoverlopen",
      "label": "Noodoverlopen",
+     "code": "DOV-NOO",
      "afmeting": "geen",
      "measure": "count",
      "eigenschappen": [],
      "gebreken": [
       "De noodoverloop is lek",
       "De noodoverloop is beschadigd"
-     ]
+     ],
+     "gebrekCodes": {
+      "De noodoverloop is lek": "DOV-NOO-01",
+      "De noodoverloop is beschadigd": "DOV-NOO-02"
+     },
+     "defectSeq": 2
     },
     {
      "name": "Ontluchtingen",
      "label": "Ontluchtingen",
+     "code": "DOV-ONT",
      "afmeting": "geen",
      "measure": "count",
      "eigenschappen": [],
@@ -360,11 +511,19 @@
       "De aansluiting van de ontluchting is lek",
       "De aansluiting van de ontluchting is gescheurd",
       "De ontluchting heeft geen functie meer"
-     ]
+     ],
+     "gebrekCodes": {
+      "De ontluchtingskap ontbreekt of is beschadigd": "DOV-ONT-01",
+      "De aansluiting van de ontluchting is lek": "DOV-ONT-02",
+      "De aansluiting van de ontluchting is gescheurd": "DOV-ONT-03",
+      "De ontluchting heeft geen functie meer": "DOV-ONT-04"
+     },
+     "defectSeq": 4
     },
     {
      "name": "Rookgasdoorvoeren",
      "label": "Rookgasdoorvoeren",
+     "code": "DOV-ROO",
      "afmeting": "geen",
      "measure": "count",
      "eigenschappen": [],
@@ -372,11 +531,18 @@
       "De afdichting rondom de rookgasafvoer is beschadigd",
       "De rookgasdoorvoerkap ontbreekt of is beschadigd",
       "De rookgasafvoer heeft geen functie meer"
-     ]
+     ],
+     "gebrekCodes": {
+      "De afdichting rondom de rookgasafvoer is beschadigd": "DOV-ROO-01",
+      "De rookgasdoorvoerkap ontbreekt of is beschadigd": "DOV-ROO-02",
+      "De rookgasafvoer heeft geen functie meer": "DOV-ROO-03"
+     },
+     "defectSeq": 3
     },
     {
      "name": "Ventilatoren",
      "label": "Ventilatoren",
+     "code": "DOV-VEN",
      "afmeting": "geen",
      "measure": "count",
      "eigenschappen": [],
@@ -385,11 +551,19 @@
       "De afdichting rond de ventilator is vergaan",
       "De ventilatorkap ontbreekt of is beschadigd",
       "De ventilator heeft geen functie meer"
-     ]
+     ],
+     "gebrekCodes": {
+      "De voetplaat van de ventilator is los of lek": "DOV-VEN-01",
+      "De afdichting rond de ventilator is vergaan": "DOV-VEN-02",
+      "De ventilatorkap ontbreekt of is beschadigd": "DOV-VEN-03",
+      "De ventilator heeft geen functie meer": "DOV-VEN-04"
+     },
+     "defectSeq": 4
     },
     {
      "name": "Lichtkoepels",
      "label": "Lichtkoepels",
+     "code": "DOV-LIC",
      "afmeting": "lxb",
      "measure": "count",
      "eigenschappen": [
@@ -405,11 +579,20 @@
       "De lichtkoepel is gebroken of vervormd",
       "De lichtkoepel is sterk vergeeld en laat weinig licht door",
       "De lichtkoepel is niet meer aanwezig"
-     ]
+     ],
+     "gebrekCodes": {
+      "De lichtkoepel vertoont scheurvorming": "DOV-LIC-01",
+      "De afdichting van de lichtkoepel is vergaan": "DOV-LIC-02",
+      "De lichtkoepel is gebroken of vervormd": "DOV-LIC-03",
+      "De lichtkoepel is sterk vergeeld en laat weinig licht door": "DOV-LIC-04",
+      "De lichtkoepel is niet meer aanwezig": "DOV-LIC-05"
+     },
+     "defectSeq": 5
     },
     {
      "name": "Lichtstraten",
      "label": "Lichtstraten",
+     "code": "DOV-LST",
      "afmeting": "lxb",
      "measure": "count",
      "eigenschappen": [],
@@ -418,11 +601,19 @@
       "De afdichtingsrubbers van de lichtstraat zijn verhard of gescheurd",
       "De panelen van de lichtstraat zijn beschadigd",
       "De lichtstraat is niet meer aanwezig"
-     ]
+     ],
+     "gebrekCodes": {
+      "De lichtstraat vertoont lekkage bij de aansluiting": "DOV-LST-01",
+      "De afdichtingsrubbers van de lichtstraat zijn verhard of gescheurd": "DOV-LST-02",
+      "De panelen van de lichtstraat zijn beschadigd": "DOV-LST-03",
+      "De lichtstraat is niet meer aanwezig": "DOV-LST-04"
+     },
+     "defectSeq": 4
     },
     {
      "name": "Poeren",
      "label": "Poeren",
+     "code": "DOV-POE",
      "afmeting": "lxb",
      "measure": "count",
      "eigenschappen": [],
@@ -430,48 +621,73 @@
       "De aansluiting van de poer op de dakbedekking is beschadigd",
       "De kit rondom de poer is losgelaten",
       "De coating rondom de poer is losgelaten"
-     ]
+     ],
+     "gebrekCodes": {
+      "De aansluiting van de poer op de dakbedekking is beschadigd": "DOV-POE-01",
+      "De kit rondom de poer is losgelaten": "DOV-POE-02",
+      "De coating rondom de poer is losgelaten": "DOV-POE-03"
+     },
+     "defectSeq": 3
     },
     {
      "name": "Schoorstenen / verzameldoorvoeren",
      "label": "Schoorstenen / verzameldoorvoeren",
+     "code": "DOV-SCH",
      "afmeting": "lxb",
      "measure": "count",
      "eigenschappen": [],
      "gebreken": [
       "De aansluiting van de gemetselde schoorsteen vertoont lekkage",
       "De aansluiting van de metalen schoorsteen vertoont lekkage"
-     ]
+     ],
+     "gebrekCodes": {
+      "De aansluiting van de gemetselde schoorsteen vertoont lekkage": "DOV-SCH-01",
+      "De aansluiting van de metalen schoorsteen vertoont lekkage": "DOV-SCH-02"
+     },
+     "defectSeq": 2
     }
    ],
    "materiaalEnMerk": false
   },
   {
-   "id": "loodslabben-loodvervanger",
    "name": "Loodslabben / loodvervanger",
+   "code": "LOO",
+   "id": "loodslabben-loodvervanger",
    "onderdelen": [
     {
      "name": "Scheurvorming",
      "label": "Scheurvorming",
+     "code": "LOO-SCH",
      "afmeting": "lengte",
      "eigenschappen": [],
      "gebreken": [
       "In het lood is scheurvorming ontstaan",
       "De loodslab vertoont breuken door ouderdom"
-     ]
+     ],
+     "gebrekCodes": {
+      "In het lood is scheurvorming ontstaan": "LOO-SCH-01",
+      "De loodslab vertoont breuken door ouderdom": "LOO-SCH-02"
+     },
+     "defectSeq": 2
     },
     {
      "name": "Capillair",
      "label": "Capillair",
+     "code": "LOO-CAP",
      "afmeting": "lengte",
      "eigenschappen": [],
      "gebreken": [
       "Er treedt capillaire lekkage op via een overlap of te lange loodslab"
-     ]
+     ],
+     "gebrekCodes": {
+      "Er treedt capillaire lekkage op via een overlap of te lange loodslab": "LOO-CAP-01"
+     },
+     "defectSeq": 1
     },
     {
      "name": "Bevestiging",
      "label": "Bevestiging",
+     "code": "LOO-BEV",
      "afmeting": "lengte",
      "eigenschappen": [],
      "gebreken": [
@@ -480,7 +696,15 @@
       "Het voetlood is afgesneden of niet meer aanwezig",
       "Het spouwlood vertoont gebreken",
       "Het spouwlood is afgesneden of niet meer aanwezig"
-     ]
+     ],
+     "gebrekCodes": {
+      "Het voetlood is losgeraakt van de muur of kimfixatie": "LOO-BEV-01",
+      "De bevestiging van het voetlood is vergaan": "LOO-BEV-02",
+      "Het voetlood is afgesneden of niet meer aanwezig": "LOO-BEV-03",
+      "Het spouwlood vertoont gebreken": "LOO-BEV-04",
+      "Het spouwlood is afgesneden of niet meer aanwezig": "LOO-BEV-05"
+     },
+     "defectSeq": 5
     }
    ],
    "materiaalEnMerk": false

@@ -192,7 +192,7 @@ type Row = Record<string, any> // eslint-disable-line @typescript-eslint/no-expl
 
 const projectRow = (p: Project): Row => ({
   id: p.id, name: p.name, client: p.client, address: p.address, city: p.city, contact: p.contact, phone: p.phone,
-  roof_type: p.roofType, area: p.area, notes: p.notes, completed: Boolean(p.completed), inspector_name: p.inspectorName ?? '', inspector_email: p.inspectorEmail ?? '', created_at: p.createdAt,
+  roof_type: p.roofType, area: p.area, rgs_referentie: p.rgsReference ?? '', notes: p.notes, completed: Boolean(p.completed), inspector_name: p.inspectorName ?? '', inspector_email: p.inspectorEmail ?? '', created_at: p.createdAt,
 })
 const sectionRow = (projectId: string, section: RoofSection, position: number): Row => ({ id: section.id, project_id: projectId, name: section.name, position })
 
@@ -200,7 +200,7 @@ function rowToProject(row: Row): Project {
   const sections = ([...(row.roof_sections ?? [])] as Row[]).sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
   return {
     id: row.id, name: row.name, client: row.client ?? '', address: row.address ?? '', city: row.city ?? '', contact: row.contact ?? '', phone: row.phone ?? '',
-    roofType: row.roof_type ?? '', area: row.area == null ? null : Number(row.area), notes: row.notes ?? '', completed: Boolean(row.completed), inspectorName: row.inspector_name ?? '', inspectorEmail: row.inspector_email ?? '', createdAt: row.created_at,
+    roofType: row.roof_type ?? '', area: row.area == null ? null : Number(row.area), rgsReference: row.rgs_referentie ?? '', notes: row.notes ?? '', completed: Boolean(row.completed), inspectorName: row.inspector_name ?? '', inspectorEmail: row.inspector_email ?? '', createdAt: row.created_at,
     roofSections: sections.map((section) => ({ id: section.id, name: section.name })),
   }
 }
@@ -208,15 +208,15 @@ function rowToProject(row: Row): Project {
 function defectRow(d: Defect, sectionId: string | null, photoPath: string | null): Row {
   return {
     id: d.id, project_id: d.projectId, roof_section_id: sectionId, roof_section_name: d.roofSection, project_name: d.projectName, location: d.location,
-    category: d.category, component: d.component, defect: d.defect, action: d.action, size: d.size, width: d.width ?? null, unit: d.unit,
-    material: d.material, brand: d.brand, tags: d.tags ?? [], count: d.count, note: d.note, status: d.status, photo_path: photoPath, source: d.source, suggested_type: d.suggestedType ?? '', created_at: d.createdAt,
+    category: d.category, category_code: d.categoryCode ?? '', component_code: d.componentCode ?? '', defect_code: d.defectCode ?? '', component: d.component, defect: d.defect, action: d.action, size: d.size, width: d.width ?? null, unit: d.unit,
+    material: d.material, brand: d.brand, tags: d.tags ?? [], count: d.count ?? null, note: d.note, status: d.status, photo_path: photoPath, source: d.source, suggested_type: d.suggestedType ?? '', created_at: d.createdAt,
   }
 }
 const rowToDefect = (row: Row): Defect => ({
   id: row.id, projectId: row.project_id, projectName: row.project_name ?? '', location: row.location ?? { projectName: '', client: '', address: '', city: '' },
   roofSection: row.roof_section_name ?? '', category: row.category ?? '', component: row.component ?? '', defect: row.defect ?? '', action: row.action ?? '',
   size: Number(row.size ?? 0), width: row.width == null ? undefined : Number(row.width), unit: row.unit ?? '', material: row.material ?? '', brand: row.brand ?? '',
-  tags: row.tags ?? [], count: row.count ?? 1, note: row.note ?? '', status: row.status, photoPath: row.photo_path ?? undefined, source: row.source, suggestedType: row.suggested_type || undefined, createdAt: row.created_at,
+  tags: row.tags ?? [], count: row.count ?? null, categoryCode: row.category_code ?? '', componentCode: row.component_code ?? '', defectCode: row.defect_code ?? '', note: row.note ?? '', status: row.status, photoPath: row.photo_path ?? undefined, source: row.source, suggestedType: row.suggested_type || undefined, createdAt: row.created_at,
 })
 
 const appointmentRow = (a: Appointment): Row => ({ id: a.id, project_id: a.projectId, date: a.date, time: a.time })

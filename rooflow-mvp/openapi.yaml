@@ -24,6 +24,7 @@ paths:
         - { name: date, in: query, description: Exacte datum, schema: { type: string, format: date } }
         - { name: from, in: query, description: Begin van het datumbereik (inclusief), schema: { type: string, format: date } }
         - { name: to, in: query, description: Einde van het datumbereik (inclusief), schema: { type: string, format: date } }
+        - { name: updated_since, in: query, description: 'Alleen inspecties met bijgewerkt_op op of na dit moment (ISO 8601, datum of datum met tijd; een + in de tijdzone als %2B)', schema: { type: string, format: date-time }, example: '2026-12-01T10:00:00Z' }
         - { name: address, in: query, description: Deel van adres of plaats, schema: { type: string } }
         - name: status
           in: query
@@ -144,17 +145,19 @@ components:
         (niets te controleren, niet alles definitief), definitief (alles definitief).
     InspectionSummary:
       type: object
-      required: [id, projectnaam, inspecteur, datum, status, aantal_gebreken]
+      required: [id, projectnaam, inspecteur, datum, status, aantal_gebreken, bijgewerkt_op]
       properties:
         id: { type: string, format: uuid }
         projectnaam: { type: string }
         adres: { type: string, nullable: true }
         plaats: { type: string, nullable: true }
         opdrachtgever: { type: string, nullable: true }
+        rgs_referentie: { type: string, nullable: true, description: RGS+-nummer van het project (optioneel) }
         inspecteur: { $ref: '#/components/schemas/Inspector' }
         datum: { type: string, format: date, description: Datum van het eerste gebrek (anders eerste afspraak, anders aanmaakdatum) }
         status: { $ref: '#/components/schemas/Status' }
         aantal_gebreken: { type: integer, description: Aantal gebreken dat de API voor deze inspectie teruggeeft }
+        bijgewerkt_op: { type: string, format: date-time, description: Laatste wijziging aan het project, de dakvlakken, de gebreken of de foto's }
     Inspection:
       allOf:
         - $ref: '#/components/schemas/InspectionSummary'
@@ -166,7 +169,6 @@ components:
             oppervlakte_m2: { type: number, nullable: true }
             notities: { type: string, nullable: true }
             aangemaakt_op: { type: string, format: date-time }
-            bijgewerkt_op: { type: string, format: date-time }
             dakvlakken:
               type: array
               items: { $ref: '#/components/schemas/RoofSection' }
@@ -199,14 +201,17 @@ components:
         categorie:
           type: string
           description: Bijvoorbeeld Ballast, Dakvlak plat, Dakranden / opgaand werk, Doorvoeren, Loodslabben / loodvervanger
+        categorie_code: { type: string, nullable: true, description: 'Vaste code van de categorie, bijvoorbeeld BAL. Verandert niet bij hernoemen.', example: BAL }
         onderdeel: { type: string, nullable: true }
+        onderdeel_code: { type: string, nullable: true, description: 'Vaste code van het onderdeel, bijvoorbeeld BAL-TEG', example: BAL-TEG }
         gebrek: { type: string, nullable: true }
-        actie: { type: string, nullable: true, enum: [Vervangen, Repareren, Reinigen, Controleren, Anders] }
-        afmetingen: { $ref: '#/components/schemas/Measurements' }
+        gebrek_code: { type: string, nullable: true, description: 'Vaste code van de standaardtekst, bijvoorbeeld BAL-TEG-01; null bij een zelf getypte tekst', example: BAL-TEG-01 }
+        actie: { type: string, nullable: true, enum: [Vervangen, Repareren, Reinigen, Controleren, Behandelen, Anders] }
+        afmetingen: { allOf: [{ $ref: '#/components/schemas/Measurements' }], description: Totaal van het gebrek (niet per stuk) }
         eigenschappen: { type: array, items: { type: string } }
         materiaal: { type: string, nullable: true }
         merk: { type: string, nullable: true }
-        aantal: { type: integer, minimum: 1 }
+        aantal: { type: integer, minimum: 1, nullable: true, description: Aantal stuks; null zolang de inspecteur het niet heeft ingevuld (verplicht bij telbare onderdelen) }
         opmerking: { type: string, nullable: true }
         status: { type: string, enum: [te_controleren, gecontroleerd, definitief] }
         voorgesteld_type: { type: string, nullable: true, description: Gesproken gebrek dat nog niet in de lijsten staat }

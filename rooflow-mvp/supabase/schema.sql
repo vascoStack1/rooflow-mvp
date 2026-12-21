@@ -56,7 +56,7 @@ create table if not exists public.defects (
   material          text not null default '',
   brand             text not null default '',
   tags              jsonb not null default '[]'::jsonb,  -- Eigenschappen
-  count             integer not null default 1,
+  count             integer,                             -- empty until the inspector fills it in
   note              text not null default '',
   status            text not null default 'Te controleren'
                     check (status in ('Te controleren', 'Gecontroleerd', 'Definitief')),
@@ -69,6 +69,7 @@ create table if not exists public.defects (
 );
 -- For databases that were created before this column existed
 alter table public.defects add column if not exists suggested_type text not null default '';
+-- Baudex codes and optional count: see baudex-v2.sql
 
 create index if not exists defects_project_idx on public.defects (project_id);
 create index if not exists defects_created_idx on public.defects (created_at desc);

@@ -4,7 +4,7 @@ import { supabase, supabaseConfigured } from './lib/supabase'
 import gebrekenData from './data/gebreken.json'
 import * as db from './lib/db'
 import { compactText, type ListItem } from './lib/recognize'
-import { EMPTY_PROJECT_DRAFT, parseProjectSpeech, type ProjectDraft, parseSpeechMulti, NUM_WORDS, NUM_WORD_PATTERN, type Recognition, ACTIONS, CATEGORIES, EMPTY_DRAFT, LISTS, MATERIAL_ITEMS, BRAND_ITEMS, DEFAULT_CATEGORY, applyLists, afmetingOf, isCountable, categoryOf, componentOf, defaultLists, fmtNum, parseSpeech, unitForKind, type Afmeting, type CategoryData, type ComponentData, type Draft, type ListCategory, type ListsData, type ParsedSpeech } from './lib/speech'
+import { codesFor, withCodes, EMPTY_PROJECT_DRAFT, parseProjectSpeech, type ProjectDraft, parseSpeechMulti, NUM_WORDS, NUM_WORD_PATTERN, type Recognition, ACTIONS, CATEGORIES, EMPTY_DRAFT, LISTS, MATERIAL_ITEMS, BRAND_ITEMS, DEFAULT_CATEGORY, applyLists, afmetingOf, isCountable, categoryOf, componentOf, defaultLists, fmtNum, parseSpeech, unitForKind, type Afmeting, type CategoryData, type ComponentData, type Draft, type ListCategory, type ListsData, type ParsedSpeech } from './lib/speech'
 import { addDays, deleteAppointment, getAppointments, isoWeekNumber, parseISODate, saveAppointment, startOfWeek, toISODate, type Appointment } from './agendaService'
 
 type Screen =
@@ -70,6 +70,8 @@ type Project = {
   roofType: string
   /** m² */
   area: number | null
+  /** RGS+ number (optional, for Baudex) */
+  rgsReference: string
   notes: string
   completed?: boolean
   /** Who created the project (name and e-mail of the signed-in user); Baudex can filter on it */
@@ -92,6 +94,7 @@ const toProjectDraft = (p: Project): ProjectDraft => ({
   phone: p.phone,
   roofType: p.roofType,
   area: p.area == null ? '' : String(p.area).replace('.', ','),
+  rgsReference: p.rgsReference ?? '',
   notes: p.notes,
 })
 
@@ -104,6 +107,7 @@ const draftToProjectFields = (d: ProjectDraft): ProjectFields => ({
   phone: d.phone.trim(),
   roofType: d.roofType.trim(),
   area: d.area.trim() ? parseNum(d.area) : null,
+  rgsReference: d.rgsReference.trim(),
   notes: d.notes.trim(),
 })
 
@@ -191,6 +195,10 @@ type Defect = {
   location: LocationFields
   roofSection: string
   category: string
+  /** Fixed Baudex codes (BAL, BAL-TEG, BAL-TEG-01), stored with the defect; empty for own text */
+  categoryCode?: string
+  componentCode?: string
+  defectCode?: string
   /** Inspectieonderdeel, e.g. "Lichtkoepels" */
   component: string
   /** Gebrek (standard text from the list, or own text) */
@@ -204,7 +212,8 @@ type Defect = {
   material: string
   brand: string
   tags: string[]
-  count: number
+  /** Empty until the inspector fills it in (required for counted parts) */
+  count: number | null
   note: string
   status: DefectStatus
   /** Photo that is not on the server yet (data URL) */
@@ -916,7 +925,7 @@ function MeasureBody({ draft, onChange, kind }: Omit<PickProps, 'ctx'> & { kind:
   const optional = isCountable(draft.category, draft.component)
   return (
     <div className={`choice-section ${missing ? 'is-missing' : ''}`} data-missing={missing || undefined}>
-      <div className="choice-title"><Icon name="ruler" size={19} /> Afmetingen {optional ? <small>(optioneel)</small> : <span>*</span>}{missing && <RequiredTag />}</div>
+      <div className="choice-title"><Icon name="ruler" size={19} /> Afmetingen (totaal) {optional ? <small>(optioneel)</small> : <span>*</span>}{missing && <RequiredTag />}</div>
       {kind === 'lxb' ? (
         <div className="measure-row">
           <div className="measure-lxb">
@@ -1314,6 +1323,7 @@ function ProjectForm({ draft, onChange }: { draft: ProjectDraft; onChange: (draf
       {field('roofType', 'Daktype', { list: 'roof-types' })}
       <datalist id="roof-types">{ROOF_TYPES.map((type) => <option key={type} value={type} />)}</datalist>
       {field('area', 'Oppervlakte (m²)', { inputMode: 'decimal' })}
+      {field('rgsReference', 'RGS+-nummer (optioneel)')}
       <label className="login-field wide" htmlFor="pf-notes">
         <span>Notities</span>
         <textarea id="pf-notes" rows={3} value={draft.notes} onChange={(event) => set({ notes: event.target.value })} />
@@ -1882,7 +1892,10 @@ function App() {
       setProjects(loadedProjects)
       setDefects(loadedDefects)
       setAppointments(loadedAppointments)
-      const nextLists = storedLists ?? defaultLists()
+      const rawLists = storedLists ?? defaultLists()
+      const nextLists = withCodes(rawLists)
+      // A list from before the codes existed: the office saves it once with codes
+      if (storedLists && isOffice && JSON.stringify(nextLists) !== JSON.stringify(storedLists)) void db.saveLists(nextLists)
       applyLists(nextLists)
       setLists(nextLists)
       setListsCustom(storedLists !== null)
@@ -2261,8 +2274,10 @@ function App() {
     }
   }
 
-  const changeLists = (next: ListsData) => {
+  const changeLists = (changed: ListsData) => {
     if (!isOffice) return
+    // New categories, parts and defect texts get a fixed code; renamed ones keep theirs
+    const next = withCodes(changed, LISTS)
     applyLists(next)
     setLists(next)
     setListsCustom(true)
@@ -2598,7 +2613,8 @@ function App() {
       material: draft.material,
       brand: draft.brand,
       tags: draft.tags,
-      count: Math.max(1, parseInt(draft.count, 10) || 1),
+      count: parseInt(draft.count, 10) > 0 ? parseInt(draft.count, 10) : null,
+      ...codesFor(draft.category, draft.component, draft.defect.trim()),
       note: draft.note.trim(),
       status: 'Te controleren',
       suggestedType: draft.suggestedType || undefined,
@@ -3005,7 +3021,7 @@ function App() {
                     <span>{defect.action || '—'}</span>
                     <span>{fmtSize(defect)}</span>
                     <span>{defectProps(defect) || '—'}</span>
-                    <span>{defect.count}</span>
+                    <span>{defect.count ?? '—'}</span>
                     <button className={`status-button ${statusClass(defect.status)}`} onClick={() => cycleStatus(defect.id)}>{defect.status}</button>
                     {defect.note && <div className="office-note-line">{defect.note}</div>}
                   </div>
@@ -3147,7 +3163,7 @@ function App() {
               const multi = parseSpeechMulti(transcript, sectionNames, speechContext)
               const toDraft = (parsed: ParsedSpeech): BatchItem => {
                 const { unknownType: unknown, recognized: spokenNames, named: _named, ...fields } = parsed
-                return { id: newId(), unknownType: unknown, recognized: spokenNames, draft: { ...fields, count: fields.count || '1', roofSection: fields.roofSection || defaultSection() } }
+                return { id: newId(), unknownType: unknown, recognized: spokenNames, draft: { ...fields, roofSection: fields.roofSection || defaultSection() } }
               }
               if (multi.items.length > 1) {
                 setBatch(multi.items.map(toDraft))
