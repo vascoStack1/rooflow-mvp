@@ -444,8 +444,14 @@ function splitAtComponents(clause: string): string[] {
   if (starts.length < 2) return [clause]
   // A determiner just before the component belongs to it ("de dakrand")
   const bounds = starts.map(({ index }) => {
+    const floor = starts.filter((s) => s.index < index).pop()?.index ?? -1
+    const isNumber = (word: string) => Boolean(NUM_WORDS[word.toLowerCase()]) || /^\d+$/.test(word)
     let at = index
-    while (at > 0 && DETERMINERS.has(words[at - 1].toLowerCase()) && at - 1 > (starts.find((s) => s.index < index)?.index ?? -1)) at--
+    // "de", "twaalf", "twee losse": determiners, a count and one adjective after the count belong to the part they precede
+    if (at - 2 > floor && isNumber(words[at - 2]) && !DETERMINERS.has(words[at - 1].toLowerCase()) && !/^(?:stuks?|keer|meter|m|cm|centimeters?|vierkante|bij|x)$/iu.test(words[at - 1])) at -= 2
+    // a count that is followed by a unit word ("drie stuks") belongs to the previous part
+    if (at === index && /^(?:stuks?|keer)$/iu.test(words[at - 1] ?? '')) return at
+    while (at - 1 > floor && (DETERMINERS.has(words[at - 1].toLowerCase()) || isNumber(words[at - 1]))) at--
     return at
   })
   const pieces: string[] = []
