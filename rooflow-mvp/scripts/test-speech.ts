@@ -63,6 +63,11 @@ const cases: Case[] = [
     items: [{ component: 'Tegels', defect: 'De aanwezige tegels liggen los' }, { component: 'Lichtkoepels', count: '2' }, { component: 'Hemelwaterafvoeren', action: 'Reinigen' }],
   },
   {
+    name: 'losse/lossen/los komen niet in de opmerking als "liggen los" is herkend',
+    text: 'de losse tegels liggen lossen moeten vervangen worden',
+    items: [{ component: 'Tegels', defect: 'De aanwezige tegels liggen los', action: 'Vervangen', noteNot: ['losse', 'lossen', 'los'] }],
+  },
+  {
     name: 'één zin over twee onderdelen wordt twee gebreken (synoniemen stoeptegels, boeideel)',
     text: 'De stoeptegels liggen los en het boeideel is beschadigd.',
     items: [{ category: 'Ballast', component: 'Tegels' }, { category: 'Dakranden / opgaand werk', component: 'Randafwerkingsprofielen' }],
@@ -118,6 +123,14 @@ const projectCases: { text: string; want: Partial<ProjectDraft> }[] = [
 for (const test of projectCases) {
   const got = parseProjectSpeech(test.text)
   for (const [key, value] of Object.entries(test.want)) check(`project "${test.text.slice(0, 40)}…" ${key} = ${value}`, got[key as keyof ProjectDraft] === value, `kreeg '${got[key as keyof ProjectDraft]}'`)
+}
+
+// Counted parts: Aantal is required, Afmetingen optional (measure: "count" in gebreken.json)
+const tegels = lists.categories.find((category) => category.name === 'Ballast')!.onderdelen.find((item) => item.label === 'Tegels')!
+check('Tegels is telbaar (measure count)', tegels.measure === 'count', JSON.stringify(tegels.measure))
+for (const label of ['Lichtkoepels', 'Hemelwaterafvoeren']) {
+  const component = lists.categories.find((category) => category.name === 'Doorvoeren')!.onderdelen.find((item) => item.label === label)!
+  check(`${label} is telbaar`, component.measure === 'count', JSON.stringify(component.measure))
 }
 
 console.log(failed ? `\n${failed} test(s) mislukt` : '\nAlle tests geslaagd')

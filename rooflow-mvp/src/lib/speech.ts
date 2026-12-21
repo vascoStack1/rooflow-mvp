@@ -5,7 +5,8 @@ export type Afmeting = 'lxb' | 'oppervlakte' | 'lengte' | 'geen'
 
 // Lists: defaults from src/data/gebreken.json (copied from "Standaard gebreken Dakheboud.xlsx"), changes are stored
 // in localStorage ("Lijsten beheren") and replace the defaults until "Terug naar standaard".
-export type ComponentData = { name: string; label: string; afmeting: Afmeting; eigenschappen: string[]; gebreken: string[] }
+/** measure 'count': the part is counted (Aantal is required, Afmetingen are optional) */
+export type ComponentData = { name: string; label: string; afmeting: Afmeting; measure?: 'count'; eigenschappen: string[]; gebreken: string[] }
 export type CategoryData = { id: string; name: string; materials: string[]; brands: string[]; onderdelen: ComponentData[] }
 export type ListCategory = { name: string; materialAndBrand: boolean; onderdelen: ComponentData[] }
 export type ListsData = { actions: string[]; materials: ListItem[]; brands: ListItem[]; categories: ListCategory[] }
@@ -51,6 +52,7 @@ export function applyLists(lists: ListsData) {
 export const DEFAULT_CATEGORY = 'Dakvlak plat'
 export const categoryOf = (name: string) => CATEGORIES.find((category) => category.name === name) ?? CATEGORIES[0]
 export const componentOf = (category: string, name: string) => categoryOf(category).onderdelen.find((item) => item.label === name || item.name === name)
+export const isCountable = (category: string, component: string) => componentOf(category, component)?.measure === 'count'
 export const afmetingOf = (category: string, component: string): Afmeting => componentOf(category, component)?.afmeting ?? 'oppervlakte'
 export const unitForKind = (kind: Afmeting) => (kind === 'lxb' ? 'cm' : kind === 'lengte' ? 'm¹' : kind === 'oppervlakte' ? 'm²' : '')
 
@@ -100,7 +102,7 @@ export const STOPWORDS = new Set(
 
 // Irregular forms and conjugations that a suffix rule cannot reduce: "gescheurd" -> scheur, "lekt" -> lek.
 export const ALIASES: Record<string, string> = {
-  lossen: 'los', losliggen: 'los', losliggend: 'los', loslig: 'los', losliggende: 'los',
+  losse: 'los', lossen: 'los', losliggen: 'los', losliggend: 'los', loslig: 'los', losliggende: 'los',
   lekt: 'lek', lekken: 'lek', lekkage: 'lek', lekkages: 'lek', gelekt: 'lek', lekke: 'lek', lekkend: 'lek',
   gescheurd: 'scheur', gescheurde: 'scheur', scheuren: 'scheur', scheurtje: 'scheur', scheurtjes: 'scheur', scheurt: 'scheur',
   gebroken: 'breuk', breekt: 'breuk', breuken: 'breuk', kapot: 'breuk', gebarsten: 'barst', barsten: 'barst',

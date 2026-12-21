@@ -4,7 +4,7 @@ import { supabase, supabaseConfigured } from './lib/supabase'
 import gebrekenData from './data/gebreken.json'
 import * as db from './lib/db'
 import { compactText, type ListItem } from './lib/recognize'
-import { EMPTY_PROJECT_DRAFT, parseProjectSpeech, type ProjectDraft, parseSpeechMulti, NUM_WORDS, NUM_WORD_PATTERN, type Recognition, ACTIONS, CATEGORIES, EMPTY_DRAFT, LISTS, MATERIAL_ITEMS, BRAND_ITEMS, DEFAULT_CATEGORY, applyLists, afmetingOf, categoryOf, componentOf, defaultLists, fmtNum, parseSpeech, unitForKind, type Afmeting, type CategoryData, type ComponentData, type Draft, type ListCategory, type ListsData, type ParsedSpeech } from './lib/speech'
+import { EMPTY_PROJECT_DRAFT, parseProjectSpeech, type ProjectDraft, parseSpeechMulti, NUM_WORDS, NUM_WORD_PATTERN, type Recognition, ACTIONS, CATEGORIES, EMPTY_DRAFT, LISTS, MATERIAL_ITEMS, BRAND_ITEMS, DEFAULT_CATEGORY, applyLists, afmetingOf, isCountable, categoryOf, componentOf, defaultLists, fmtNum, parseSpeech, unitForKind, type Afmeting, type CategoryData, type ComponentData, type Draft, type ListCategory, type ListsData, type ParsedSpeech } from './lib/speech'
 import { addDays, deleteAppointment, getAppointments, isoWeekNumber, parseISODate, saveAppointment, startOfWeek, toISODate, type Appointment } from './agendaService'
 
 type Screen =
@@ -774,14 +774,17 @@ function withComponent(draft: Draft, component: string): Draft {
 type PickProps = { draft: Draft; onChange: (draft: Draft) => void; ctx: FieldCtx }
 
 // Required fields of a defect. On the check screens the empty ones are marked red with "Verplicht".
-type MissingKey = 'roofSection' | 'component' | 'defect' | 'size' | 'width'
+type MissingKey = 'roofSection' | 'component' | 'defect' | 'size' | 'width' | 'count'
 function missingKeys(draft: Draft): MissingKey[] {
   const missing: MissingKey[] = []
   if (!draft.roofSection.trim()) missing.push('roofSection')
   if (!draft.component) missing.push('component')
   if (!draft.defect.trim()) missing.push('defect')
   const kind = draft.component ? afmetingOf(draft.category, draft.component) : 'geen'
-  if (kind !== 'geen') {
+  if (draft.component && isCountable(draft.category, draft.component)) {
+    // Counted parts (tegels, lichtkoepels, afvoeren): Aantal is required, Afmetingen are optional
+    if (!(parseInt(draft.count, 10) > 0)) missing.push('count')
+  } else if (kind !== 'geen') {
     if (!(parseNum(draft.size) > 0)) missing.push('size')
     if (kind === 'lxb' && !(parseNum(draft.width) > 0)) missing.push('width')
   }
@@ -910,9 +913,10 @@ function MeasureField({ draft, onChange }: Omit<PickProps, 'ctx'>) {
 
 function MeasureBody({ draft, onChange, kind }: Omit<PickProps, 'ctx'> & { kind: Afmeting }) {
   const missing = useMissing('size', 'width')
+  const optional = isCountable(draft.category, draft.component)
   return (
     <div className={`choice-section ${missing ? 'is-missing' : ''}`} data-missing={missing || undefined}>
-      <div className="choice-title"><Icon name="ruler" size={19} /> Afmetingen <span>*</span>{missing && <RequiredTag />}</div>
+      <div className="choice-title"><Icon name="ruler" size={19} /> Afmetingen {optional ? <small>(optioneel)</small> : <span>*</span>}{missing && <RequiredTag />}</div>
       {kind === 'lxb' ? (
         <div className="measure-row">
           <div className="measure-lxb">
@@ -1011,6 +1015,20 @@ function PhotoField({ ctx }: { ctx: FieldCtx }) {
   )
 }
 
+function CountField({ draft, onChange }: Omit<PickProps, 'ctx'>) {
+  const missing = useMissing('count')
+  const required = Boolean(draft.component) && isCountable(draft.category, draft.component)
+  return (
+    <div className={`choice-section ${missing ? 'is-missing' : ''}`} data-missing={missing || undefined}>
+      <label className="choice-title" htmlFor="draft-count">Aantal {required && <span>*</span>}{missing && <RequiredTag />}</label>
+      <div className="measure-input">
+        <input id="draft-count" value={draft.count} onChange={(event) => onChange({ ...draft, count: event.target.value.replace(/\D/g, '') })} inputMode="numeric" />
+        <span>st</span>
+      </div>
+    </div>
+  )
+}
+
 function DraftFields({ draft, onChange, ctx, mark = false }: PickProps & { mark?: boolean }) {
   return (
     <MissingContext.Provider value={mark ? missingKeys(draft) : []}>
@@ -1021,13 +1039,7 @@ function DraftFields({ draft, onChange, ctx, mark = false }: PickProps & { mark?
       <ActionPick draft={draft} onChange={onChange} />
       <MeasureField draft={draft} onChange={onChange} />
       <PropertiesField draft={draft} onChange={onChange} />
-      <div className="choice-section">
-        <label className="choice-title" htmlFor="draft-count">Aantal</label>
-        <div className="measure-input">
-          <input id="draft-count" value={draft.count} onChange={(event) => onChange({ ...draft, count: event.target.value.replace(/\D/g, '') })} inputMode="numeric" />
-          <span>st</span>
-        </div>
-      </div>
+      <CountField draft={draft} onChange={onChange} />
       <div className="choice-section">
         <label className="choice-title" htmlFor="draft-note">Opmerking</label>
         <textarea id="draft-note" className="transcript-edit" rows={3} value={draft.note} onChange={(event) => onChange({ ...draft, note: event.target.value })} placeholder="Wat niet in een vast veld past" />
@@ -1586,6 +1598,10 @@ function ListsManager({ lists, defects, custom, unsynced, onChange, onReset, sug
                     <option value="lengte">lengte (m¹)</option>
                     <option value="geen">geen</option>
                   </select>
+                </label>
+                <label className="list-afmeting">
+                  <span>Telbaar (stuks)</span>
+                  <input type="checkbox" checked={component.measure === 'count'} onChange={(event) => setComponent(component.label, { measure: event.target.checked ? 'count' : undefined })} />
                 </label>
               </NameRow>
             </>
@@ -2560,12 +2576,12 @@ function App() {
     navigate('f-loading')
   }
 
-  const draftKind = draft.component ? afmetingOf(draft.category, draft.component) : 'oppervlakte'
-  const measureOk = draftKind === 'geen' || (parseNum(draft.size) > 0 && (draftKind !== 'lxb' || parseNum(draft.width) > 0))
-  const draftValid = Boolean(draft.roofSection.trim() && draft.component && draft.defect.trim() && measureOk)
+  const draftValid = missingKeys(draft).length === 0
 
   const buildDefect = (draft: Draft, source: Defect['source'], photo?: string | null): Defect => {
-    const draftKind = draft.component ? afmetingOf(draft.category, draft.component) : 'oppervlakte'
+    // A counted part without a measure keeps no size at all (no "0 × 0")
+    const noMeasure = draft.component !== '' && isCountable(draft.category, draft.component) && !(parseNum(draft.size) > 0)
+    const draftKind = noMeasure ? 'geen' : draft.component ? afmetingOf(draft.category, draft.component) : 'oppervlakte'
     return {
       id: newId(),
       projectId: activeInspection?.id ?? null,
@@ -2592,10 +2608,7 @@ function App() {
     }
   }
 
-  const draftIsValid = (draft: Draft) => {
-    const kind = draft.component ? afmetingOf(draft.category, draft.component) : 'oppervlakte'
-    return Boolean(draft.roofSection.trim() && draft.component && draft.defect.trim() && (kind === 'geen' || (parseNum(draft.size) > 0 && (kind !== 'lxb' || parseNum(draft.width) > 0))))
-  }
+  const draftIsValid = (draft: Draft) => missingKeys(draft).length === 0
 
   const ensureSection = (name: string) => {
     if (activeInspection && !activeInspection.roofSections.some((section) => section.name === name)) {

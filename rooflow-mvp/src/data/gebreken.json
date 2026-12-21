@@ -105,6 +105,7 @@
      "name": "Tegels",
      "label": "Tegels",
      "afmeting": "oppervlakte",
+     "measure": "count",
      "eigenschappen": [],
      "gebreken": [
       "De aanwezige tegels liggen los",
@@ -326,6 +327,7 @@
      "name": "Hemelwaterafvoeren",
      "label": "Hemelwaterafvoeren",
      "afmeting": "geen",
+     "measure": "count",
      "eigenschappen": [],
      "gebreken": [
       "De afvoer is verstopt",
@@ -340,6 +342,7 @@
      "name": "Noodoverlopen",
      "label": "Noodoverlopen",
      "afmeting": "geen",
+     "measure": "count",
      "eigenschappen": [],
      "gebreken": [
       "De noodoverloop is lek",
@@ -350,6 +353,7 @@
      "name": "Ontluchtingen",
      "label": "Ontluchtingen",
      "afmeting": "geen",
+     "measure": "count",
      "eigenschappen": [],
      "gebreken": [
       "De ontluchtingskap ontbreekt of is beschadigd",
@@ -362,6 +366,7 @@
      "name": "Rookgasdoorvoeren",
      "label": "Rookgasdoorvoeren",
      "afmeting": "geen",
+     "measure": "count",
      "eigenschappen": [],
      "gebreken": [
       "De afdichting rondom de rookgasafvoer is beschadigd",
@@ -373,6 +378,7 @@
      "name": "Ventilatoren",
      "label": "Ventilatoren",
      "afmeting": "geen",
+     "measure": "count",
      "eigenschappen": [],
      "gebreken": [
       "De voetplaat van de ventilator is los of lek",
@@ -385,6 +391,7 @@
      "name": "Lichtkoepels",
      "label": "Lichtkoepels",
      "afmeting": "lxb",
+     "measure": "count",
      "eigenschappen": [
       "Enkelwandig",
       "Dubbelwandig",
@@ -404,6 +411,7 @@
      "name": "Lichtstraten",
      "label": "Lichtstraten",
      "afmeting": "lxb",
+     "measure": "count",
      "eigenschappen": [],
      "gebreken": [
       "De lichtstraat vertoont lekkage bij de aansluiting",
@@ -416,6 +424,7 @@
      "name": "Poeren",
      "label": "Poeren",
      "afmeting": "lxb",
+     "measure": "count",
      "eigenschappen": [],
      "gebreken": [
       "De aansluiting van de poer op de dakbedekking is beschadigd",
@@ -427,6 +436,7 @@
      "name": "Schoorstenen / verzameldoorvoeren",
      "label": "Schoorstenen / verzameldoorvoeren",
      "afmeting": "lxb",
+     "measure": "count",
      "eigenschappen": [],
      "gebreken": [
       "De aansluiting van de gemetselde schoorsteen vertoont lekkage",
