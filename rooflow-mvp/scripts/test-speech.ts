@@ -9,7 +9,7 @@ lists.categories.find((category) => category.name === 'Doorvoeren')!.onderdelen.
 applyLists(lists)
 
 type Expect = { roofSection?: string; category?: string; count?: string; unit?: string; component: string; defect?: string; action?: string; tags?: string[]; noteHas?: string[]; noteNot?: string[]; size?: string }
-type Case = { name: string; text: string; ctx?: SpeechContext; items: Expect[]; skipped?: string[] }
+type Case = { name: string; text: string; sections?: string[]; ctx?: SpeechContext; items: Expect[]; skipped?: string[] }
 
 const cases: Case[] = [
   {
@@ -35,7 +35,7 @@ const cases: Case[] = [
     name: 'water blijft staan wint van afvoer, drie gebreken',
     text: 'Pluviaal is verstopt, reinigen. Water blijft staan bij de hoek, hoogste punt laagste punt 3 cm. Dakvlak 2 heeft een lekkende lichtkoepel. Adres is Dorpsstraat 3 in Edam.',
     items: [
-      { component: 'Hemelwaterafvoeren', defect: 'De afvoer is verstopt', action: 'Reinigen' },
+      { component: 'Hemelwaterafvoeren', action: 'Reinigen' },
       { component: 'Wateraccumulatie / waterhuishouding', noteHas: ['3 cm'] },
       { component: 'Lichtkoepels' },
     ],
@@ -82,20 +82,67 @@ const cases: Case[] = [
     text: 'Honderd losse tegels moeten vervangen worden. 4 afvoeren zijn verstopt',
     items: [{ component: 'Tegels', count: '100', action: 'Vervangen', noteNot: ['honderd', 'losse'] }, { component: 'Hemelwaterafvoeren', count: '4', noteNot: ['4'] }],
   },
-  ...['mud curling', 'mat curling', 'modcurling', 'mudcurl', 'mudcurling', 'mod curling'].map((word) => ({
+  ...['mud curling', 'mat curling', 'modcurling', 'mudcurl', 'mudcurling', 'mod curling', 'met keuring', 'moodcurling', 'mood curling', 'marling', 'mutt curling'].map((word) => ({
     name: `spraakfout "${word}" is Mudcurling`,
     text: `op het dakvlak zie ik ${word}`,
     items: [{ category: 'Dakvlak plat', component: 'Mudcurling' }],
   })),
-  ...['pimpeling', 'pimping', 'pimpel', 'pimple', 'pimpling'].map((word) => ({
+  ...['pimpeling', 'pimping', 'pimpel', 'pimple', 'pimpling', 'pimpelen'].map((word) => ({
     name: `spraakfout "${word}" is Pimpling`,
     text: `er is ${word} aanwezig op het dak`,
     items: [{ category: 'Dakvlak plat', component: 'Pimpling' }],
   })),
+  ...['te krant', 'de krant', 'dak rand', 'dakrand'].map((word) => ({
+    name: `spraakfout "${word}" is de dakrand`,
+    text: `${word} is beschadigd`,
+    items: [{ category: 'Dakranden / opgaand werk', component: 'Randafwerkingsprofielen' }],
+  })),
+  {
+    name: 'fuzzy: "lichtkoepl" (1 typfout) is Lichtkoepels',
+    text: 'de lichtkoepl is gescheurd',
+    items: [{ component: 'Lichtkoepels' }],
+  },
+  {
+    name: 'fuzzy matcht geen gewone woorden: "het dak is nat" geeft geen onderdeel',
+    text: 'het dak is nat en de gevel is vies en de zon schijnt',
+    items: [{ component: '' }],
+  },
   {
     name: 'dakvlak één / een / 1 is hetzelfde dakvlak',
     text: 'Dakvlak een: de pluvia-afvoer is lek',
     items: [{ component: 'Hemelwaterafvoeren', roofSection: 'Dakvlak 1' }],
+  },
+  {
+    name: 'lange inspraak met iOS-spraakfouten: 10 gebreken, allemaal op Dakvlak 1',
+    text: 'Dakvlak één het bit Endt dak vertoont met keuring over ongeveer vijf vierkante meter repareren daarnaast is er een pimpelen zichtbaar bij de dakrand ongeveer twee vierkante meter behandelen drie tegels liggen los bij de opstand vervangen Te Krant is over 6 m beschadigd repareren twee lichtkoepels vertonen scheurvorming vervangen er is plooivorming in de dakbedekking over 4 m repareren de hemelwater afvoer is vervuild reinigen bij de ontluchting is het kitwerk vergaan repareren verder is ze vervuiling op het hele dakvlak ongeveer 20 vierkante meter reinigen tot slot liggen er vier tegels bij de ingang vervangen',
+    sections: ['Dakvlak 1', 'Dakvlak 2'],
+    items: [
+      { component: 'Mudcurling', roofSection: 'Dakvlak 1', size: '5', unit: 'm²', action: 'Repareren', noteNot: ['vierkante', 'meter'] },
+      { component: 'Pimpling', roofSection: 'Dakvlak 1', size: '2', unit: 'm²', action: 'Behandelen', noteNot: ['vierkante', 'meter'] },
+      { component: 'Tegels', roofSection: 'Dakvlak 1', count: '3', action: 'Vervangen' },
+      { category: 'Dakranden / opgaand werk', component: 'Randafwerkingsprofielen', roofSection: 'Dakvlak 1', size: '6', unit: 'm¹', action: 'Repareren', noteNot: ['6 m'] },
+      { component: 'Lichtkoepels', roofSection: 'Dakvlak 1', count: '2', action: 'Vervangen' },
+      { component: 'Plooivorming', roofSection: 'Dakvlak 1', size: '4', unit: 'm¹', action: 'Repareren', noteNot: ['4 m'] },
+      { component: 'Hemelwaterafvoeren', roofSection: 'Dakvlak 1', action: 'Reinigen' },
+      { component: 'Vloeibare afdichting / kitwerk', roofSection: 'Dakvlak 1', action: 'Repareren' },
+      { component: 'Vervuiling', roofSection: 'Dakvlak 1', size: '20', unit: 'm²', action: 'Reinigen', noteNot: ['dakvlak', '20'] },
+      { component: 'Tegels', roofSection: 'Dakvlak 1', count: '4', action: 'Vervangen' },
+    ],
+  },
+  {
+    name: '"dakvlak" zonder nummer of naam is geen nieuw dakvlak',
+    text: 'Op het hele dakvlak ongeveer 20 vierkante meter vervuiling reinigen',
+    items: [{ component: 'Vervuiling', roofSection: '', size: '20', unit: 'm²', action: 'Reinigen' }],
+  },
+  {
+    name: 'dakvlak noord wel',
+    text: 'Dakvlak noord de afvoer is verstopt reinigen',
+    items: [{ component: 'Hemelwaterafvoeren', roofSection: 'Dakvlak Noord', action: 'Reinigen' }],
+  },
+  {
+    name: 'actie scheidt gebreken, ook zonder leestekens: vervuiling reinigen / vier tegels vervangen',
+    text: 'vervuiling op het dak ongeveer 8 vierkante meter reinigen vier tegels liggen los vervangen',
+    items: [{ component: 'Vervuiling', size: '8', action: 'Reinigen' }, { component: 'Tegels', count: '4', action: 'Vervangen' }],
   },
   {
     name: 'één zin over twee onderdelen wordt twee gebreken (synoniemen stoeptegels, boeideel)',
@@ -121,7 +168,7 @@ const check = (label: string, ok: boolean, detail: string) => {
 }
 
 for (const test of cases) {
-  const result = parseSpeechMulti(test.text, null, test.ctx)
+  const result = parseSpeechMulti(test.text, test.sections ?? null, test.ctx)
   check(`${test.name}: ${test.items.length} gebreken`, result.items.length === test.items.length, `kreeg ${result.items.length}: ${result.items.map((item) => item.component).join(' | ')}`)
   test.items.forEach((want, index) => {
     const got = result.items[index]

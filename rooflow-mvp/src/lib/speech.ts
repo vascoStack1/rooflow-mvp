@@ -1,5 +1,5 @@
 import gebrekenData from '../data/gebreken.json' with { type: 'json' }
-import { compactText, recognizeItem, type ListItem } from './recognize.ts'
+import { compactText, levenshtein, recognizeItem, type ListItem } from './recognize.ts'
 
 export type Afmeting = 'lxb' | 'oppervlakte' | 'lengte' | 'geen'
 
@@ -110,7 +110,7 @@ export const CATEGORY_KEYWORDS: [RegExp, string][] = [
 export const STOPWORDS = new Set(
   ('de het een is zijn van in op er aan met en te dat die dit deze bij voor door over tot niet ook maar worden wordt werd heeft hebben had moet moeten ' +
     'kan kunnen zou zal naar uit om als dan nog wel geen heel zeer erg veel zo nu ik je we wij hier daar waarbij ongeveer circa ca onder boven rond rondom tegen ' +
-    'dus want omdat waar wat hoe sinds plaatselijk komt adviseer adviseren zodat beter toe brengen genoemd maat').split(' '),
+    'dus want omdat waar wat hoe sinds plaatselijk komt adviseer adviseren zodat beter toe brengen genoemd maat verder ze tot slot hele daarnaast vertoont vertonen zichtbaar zie zien ziet over').split(' '),
 )
 
 // Irregular forms and conjugations that a suffix rule cannot reduce: "gescheurd" -> scheur, "lekt" -> lek.
@@ -142,7 +142,7 @@ export const stemsMatch = (a: string, b: string) => a === b || (Math.min(a.lengt
 export const tokenMatches = (token: { word: string; stem: string }, stem: string) => stemsMatch(token.stem, stem) || (stem.length >= 5 && token.word.includes(stem))
 export const wordsOf = (text: string) => text.toLowerCase().match(/[\p{L}\d][\p{L}\d'’,.-]*[\p{L}\d]|[\p{L}\d]/gu) ?? []
 export const contentStems = (text: string) =>
-  [...new Set(wordsOf(text).filter((word) => !STOPWORDS.has(word) && /\p{L}/u.test(word) && (word.length >= 3 || ALIASES[word])).map(stemWord))]
+  [...new Set(wordsOf(text).flatMap((word) => (word.includes('-') ? word.split('-') : [word])).filter((word) => !STOPWORDS.has(word) && /\p{L}/u.test(word) && (word.length >= 3 || ALIASES[word])).map(stemWord))]
 
 // Stems that occur in many standard defect texts say little ("dakbedekking"), so they count less.
 export let STEM_DF = new Map<string, number>()
@@ -161,7 +161,7 @@ export function rebuildSpeechIndex() {
   ALL_TAGS = [...new Set(CATEGORIES.flatMap((category) => category.onderdelen.flatMap((component) => component.eigenschappen)))]
 }
 export const stemWeight = (stem: string) => ((STEM_DF.get(stem) ?? 0) > 6 ? 0.4 : 1)
-export const DEFECT_WORD = /^(scheur|vocht|lek|corros|roest|loszit|gat\b|gaten|beschadig|schimmel|rot\b|defect|barst|breuk|verstop)/u
+export const DEFECT_WORD = /^(scheur|vocht|lek|corros|roest|loszit|vervuil|gat\b|gaten|beschadig|schimmel|rot\b|defect|barst|breuk|verstop)/u
 
 // Spoken synonyms that point to a component: the strongest match per sentence wins, not the first one mentioned.
 export const SYNONYMS: { component: RegExp; words: RegExp }[] = [
@@ -189,19 +189,65 @@ export function fitMeasure(kind: Afmeting, m: Measure): { size: string; width: s
       const area = Math.round(toNumber(m.a) * toNumber(m.b ?? '0') * factor * factor * 100) / 100
       return { size: fmtNum(area), width: '', unit: 'm²' }
     }
-    return null
+    // Length x width for a part measured in length: the length goes in Afmetingen
+    return { size: dec(m.a), width: '', unit: m.unit === 'cm' ? 'cm' : 'm' }
   }
   if (m.kind === kind) return { size: dec(m.a), width: '', unit: m.unit }
-  return null
+  // A measure that does not match the kind of the part (m for an area, m² for a length) is still the measure: it keeps its own unit
+  if (kind === 'lxb') return { size: dec(m.a), width: '', unit: m.unit === 'cm' ? 'cm' : 'm' }
+  return { size: dec(m.a), width: '', unit: m.unit }
 }
 
 export const measureText = (m: Measure) => (m.kind === 'lxb' ? `${dec(m.a)} × ${dec(m.b ?? '')} ${m.unit}` : `${dec(m.a)} ${m.unit}`)
 
+// Words in many defect texts that say nothing about WHICH defect it is: "liggen" alone is not "liggen los"
+const GENERIC_DEFECT_STEMS = new Set(['ligg', 'staan', 'zijn', 'aanwezig', 'zit', 'zitt', 'vertoon', 'geconstateerd', 'constateer', 'plaatselijk', 'duidelijk', 'zichtbaar'])
+const LEFTOVER_NOISE = new Set(['dakvlak', 'liggen', 'ligt', 'zit', 'zitten', 'zijn', 'losse', 'lossen', 'los'])
+const NOUN_FORM = /(?:ing|ingen|vorming|vormingen)$/u
+/**
+ * Does a spoken word name this component? Stems that are really defect words (vervuil, plooi, scheur) only count in their noun
+ * form ("vervuiling", "plooivorming"), so "de afvoer is vervuild" is not about the component Vervuiling. Long names also match
+ * with up to 2 typos (Levenshtein), short ones and ordinary words never do.
+ */
+function nameTokenMatches(token: { word: string; stem: string }, stem: string): boolean {
+  if (tokenMatches(token, stem)) return !DEFECT_STEM.test(stem) || NOUN_FORM.test(token.word)
+  if (stem.length < 7 || token.stem.length < 7 || STOPWORDS.has(token.word) || DEFECT_WORD.test(token.word)) return false
+  if (Math.abs(token.stem.length - stem.length) > 2) return false
+  return levenshtein(token.stem, stem) <= 2 && (!DEFECT_STEM.test(stem) || NOUN_FORM.test(token.word))
+}
+
+const LOCATIVE_PREPOSITIONS = new Set(['bij', 'naast', 'langs', 'nabij', 'rond', 'rondom', 'tegen'])
+const LOCATIVE_FILLERS = new Set(['de', 'het', 'een', 'die', 'dat', 'deze'])
+
+/** Indices of words that only say WHERE ("bij de dakrand", "naast de opstand") */
+function locativeIndices(tokens: { word: string }[]): Set<number> {
+  const out = new Set<number>()
+  tokens.forEach((token, index) => {
+    if (!LOCATIVE_PREPOSITIONS.has(token.word)) return
+    for (let next = index + 1; next < Math.min(tokens.length, index + 4); next++) {
+      out.add(next)
+      if (!LOCATIVE_FILLERS.has(tokens[next].word)) break
+    }
+  })
+  return out
+}
+
 /** Frequently misheard words: "mud curling", "mat curling", "modcurling", "pimping", "pimpel" ... */
 export function normalizeSpoken(text: string): string {
   return text
-    .replace(/(?<![\p{L}])(?:mud|mod|mat|mut|mad|mudde)\s*-?\s*(?:curl|kurl|kerl)\p{L}*/giu, 'mudcurling')
+    // Mudcurling: "met keuring", "moodcurling", "marling", "mud curling", "mutt curling", "mat curling", ...
+    .replace(/(?<![\p{L}])met\s+keuring(?![\p{L}])/giu, 'mudcurling')
+    .replace(/(?<![\p{L}])(?:mudde|mud|mood|mod|mat|mutt|mut|mad)\s*-?\s*(?:curl|kurl|kerl)\p{L}*/giu, 'mudcurling')
+    .replace(/(?<![\p{L}])marling(?![\p{L}])/giu, 'mudcurling')
+    // Pimpling: "pimpelen", "pimpeling", "pimping", "pimpel", "pimple"
     .replace(/(?<![\p{L}])pimp\p{L}{0,6}(?![\p{L}])/giu, 'pimpling')
+    // Dakrand: "te krant", "de krant", "dak rand"
+    .replace(/(?<![\p{L}])(?:te|de)\s+krant(?![\p{L}])/giu, 'dakrand')
+    .replace(/(?<![\p{L}])dak\s+rand(?![\p{L}])/giu, 'dakrand')
+    // Bitumen: "bit endt", "bit ent"
+    .replace(/(?<![\p{L}])bit\s+en(?:d)?t(?![\p{L}])/giu, 'bitumen')
+    // "losliggen", "los liggend" = "liggen los"
+    .replace(/(?<![\p{L}])los\s*ligg\p{L}*/giu, 'liggen los')
 }
 
 /** "Dakvlak één", "dakvlak een", "Dakvlak 01" and "dakvlak 1" are the same roof section: compared on this form */
@@ -215,6 +261,8 @@ export function canonicalSection(name: string, sections: string[] | null | undef
   const trimmed = name.trim()
   return sections?.find((item) => sectionKey(item) === sectionKey(trimmed) && sectionKey(trimmed) !== '') ?? trimmed
 }
+
+const SECTION_NAMES = 'noordoost|noordwest|zuidoost|zuidwest|noord|zuid|oost|west|midden|links|rechts|voorkant|achterkant|garage|aanbouw|uitbouw|hoofdgebouw'
 
 export function parseSpeech(text: string, sections: string[] | null = null): ParsedSpeech {
   const out: ParsedSpeech = { ...EMPTY_DRAFT, count: '', unknownType: '', recognized: [], named: false }
@@ -237,9 +285,11 @@ export function parseSpeech(text: string, sections: string[] | null = null): Par
   }
 
   // Roof section: "dakvlak A", "dakvlak 2", "dakvlak noord"
-  take(/dakvlak\s+(?!(?:is|heeft|van|en|met|bij|op|in|de|het|een|plat)(?!\p{L}))([\p{L}\d]+)/u, (m) => {
+  // Only a number, a number word or a real name directly after "dakvlak" ("op het hele dakvlak ongeveer 20 m²" is no roof section)
+  const ownNames = (sections ?? []).map(sectionKey).filter((key) => /^\p{L}{3,}$/u.test(key)).map((key) => key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  take(new RegExp(`dakvlak\\s+(\\d+|[a-z](?![\\p{L}])|${[SECTION_NAMES, ...ownNames].join('|')})(?![\\p{L}\\d])`, 'u'), (m) => {
     const token = m[1]
-    const name = `Dakvlak ${token.length === 1 && /\p{L}/u.test(token) ? token.toUpperCase() : token}`
+    const name = `Dakvlak ${/^\p{L}/u.test(token) ? token.charAt(0).toUpperCase() + token.slice(1) : token}`
     out.roofSection = canonicalSection(name, sections)
   })
 
@@ -315,15 +365,22 @@ export function parseSpeech(text: string, sections: string[] | null = null): Par
   if (brandHit) out.recognized.push({ kind: 'Merk', name: brandHit.item.name, from: brandHit.from })
   // A spoken category ("ballast", "doorvoer") picks the category but does not take part in matching names and defects.
   const matchable = tokens.filter((token, index) => !consumed.has(index) && !CATEGORY_KEYWORDS.some(([pattern]) => pattern.test(token.word)))
+  // A component that is only named as a place ("... bij de dakrand") counts less than the part the clause is about
+  const where = locativeIndices(tokens)
+  const isNamedBy = (entry: SpeechEntry, token: { word: string; stem: string }) => entry.nameStems.some((stem) => nameTokenMatches(token, stem))
+  const isSynonymFor = (entry: SpeechEntry, token: { word: string; stem: string }) => synonymHit(entry.component.label, token.word) && !isNamedBy(entry, token)
+  const subjects = matchable.filter((token) => !where.has(tokens.indexOf(token)))
+  const aboutAnother = SPEECH_INDEX.some((entry) => subjects.some((token) => isNamedBy(entry, token)) || tokens.some((token, index) => !consumed.has(index) && !where.has(index) && isSynonymFor(entry, token)))
+  const namedPool = aboutAnother ? subjects : matchable
   let best: { entry: SpeechEntry; defect: number; defects: { text: string; stems: string[] }[]; score: number; named: boolean } | null = null
   for (const entry of SPEECH_INDEX) {
-    const nameHit = new Set(matchable.filter((token) => entry.nameStems.some((stem) => tokenMatches(token, stem))).map((token) => token.stem)).size
+    const nameHit = new Set(namedPool.filter((token) => isNamedBy(entry, token)).map((token) => token.stem)).size
     const defects = entry.defects
     const scored = defects.map((defect) => {
       let overlap = 0
       let total = 0
       for (const stem of defect.stems) {
-        if (entry.nameStems.some((nameStem) => stemsMatch(stem, nameStem))) continue
+        if (entry.nameStems.some((nameStem) => stemsMatch(stem, nameStem)) || GENERIC_DEFECT_STEMS.has(stem)) continue
         total += stemWeight(stem)
         if (matchable.some((token) => tokenMatches(token, stem))) overlap += stemWeight(stem)
       }
@@ -333,9 +390,12 @@ export function parseSpeech(text: string, sections: string[] | null = null): Par
     const winners = scored.flatMap((item, index) => (item.overlap > 0 && item.overlap === top.overlap && item.coverage === top.coverage ? [index] : []))
     // Several equally good defects: do not guess, the inspector picks (the words stay in the note).
     const bestDefect = winners.length === 1 ? winners[0] : -1
-    const synHit = tokens.some((token, index) => !consumed.has(index) && synonymHit(entry.component.label, token.word) && !entry.nameStems.some((stem) => tokenMatches(token, stem)))
+    const synHit = tokens.some((token, index) => !consumed.has(index) && (!aboutAnother || !where.has(index)) && isSynonymFor(entry, token))
     if (nameHit === 0 && !synHit && top.overlap < 1.5) continue
-    const score = nameHit * 3 + (synHit ? 3 : 0) + top.overlap + (forced === entry.category ? 2 : 0)
+    // A measure in metres fits a part measured in metres: Plooivorming "4 m" is the one along the roof edge, "5 m²" the one on the roof
+    const measureKind = (measure as Measure | null)?.kind
+    const kindBonus = measureKind && (measureKind === entry.component.afmeting || (measureKind === 'lxb' && entry.component.afmeting === 'oppervlakte')) ? 1.5 : 0
+    const score = nameHit * 3 + (synHit ? 3 : 0) + top.overlap + (forced === entry.category ? 2 : 0) + ((nameHit > 0 || synHit) ? kindBonus : 0)
     if (!best || score > best.score) best = { entry, defect: bestDefect, defects, score, named: nameHit > 0 || synHit }
   }
   if (best) {
@@ -344,7 +404,7 @@ export function parseSpeech(text: string, sections: string[] | null = null): Par
     out.category = chosen.entry.category
     out.component = chosen.entry.component.label
     tokens.forEach((token, index) => {
-      if (chosen.entry.nameStems.some((stem) => tokenMatches(token, stem)) || synonymHit(chosen.entry.component.label, token.word)) consumed.add(index)
+      if (chosen.entry.nameStems.some((stem) => nameTokenMatches(token, stem)) || synonymHit(chosen.entry.component.label, token.word)) consumed.add(index)
     })
     if (chosen.defect >= 0) {
       const picked = chosen.defects[chosen.defect]
@@ -389,7 +449,7 @@ export function parseSpeech(text: string, sections: string[] | null = null): Par
   out.tags = tags
 
   // Everything that remains goes to the note
-  const leftovers = tokens.filter((token, index) => !consumed.has(index) && !STOPWORDS.has(token.word)).map((token) => token.word)
+  const leftovers = tokens.filter((token, index) => !consumed.has(index) && !STOPWORDS.has(token.word) && !LEFTOVER_NOISE.has(token.word)).map((token) => token.word)
   const note = [leftovers.join(' '), ...extra].filter(Boolean).join('. ')
   out.note = note ? note.charAt(0).toUpperCase() + note.slice(1) : ''
   return out
@@ -493,8 +553,48 @@ function splitAtComponents(clause: string): string[] {
   return pieces
 }
 
+const ACTION_WORD = /^(?:repar\p{L}*|gerepareerd|vervang\p{L}*|vervangen|reinig\p{L}*|gereinigd|behandel\p{L}*|controleer\p{L}*|herstel\p{L}*|ontstop\p{L}*|schoonmaak\p{L}*)$/u
+const ACTION_TAIL = new Set(['worden', 'wordt', 'moeten', 'moet', 'te', 'zullen', 'zal', 'dient', 'dienen'])
+
+/**
+ * Dictation often has no punctuation: after an action word (repareren, vervangen, reinigen, behandelen, controleren) the
+ * next defect begins. "worden" and "drie stuks" right after the action still belong to the defect before it.
+ * Only used when the text has two or more actions.
+ */
+function splitAtActions(sentence: string): string[] {
+  const words = sentence.split(' ').filter(Boolean)
+  const pieces: string[] = []
+  let from = 0
+  let actions = 0
+  for (let i = 0; i < words.length; i++) {
+    if (!ACTION_WORD.test(words[i].toLowerCase().replace(/[.,;:!?]+$/, ''))) continue
+    let end = i + 1
+    while (end < words.length && ACTION_TAIL.has(words[end].toLowerCase())) end++
+    if (end + 1 < words.length && (NUM_WORDS[words[end].toLowerCase()] || /^\d+$/.test(words[end])) && /^(?:stuks?|keer)$/iu.test(words[end + 1])) end += 2
+    actions++
+    pieces.push(words.slice(from, end).join(' '))
+    from = end
+    i = end - 1
+  }
+  if (from < words.length) pieces.push(words.slice(from).join(' '))
+  return actions >= 2 ? pieces.filter(Boolean) : [sentence]
+}
+
 /** Groups the clauses of one sentence per named component. One group = the sentence is about one part. */
 function clauseGroups(sentence: string, sections: string[] | null): string[] {
+  // Several actions: every piece up to an action is its own defect, whatever else is named in it ("... bij de dakrand ...")
+  const byAction = splitAtActions(sentence)
+  if (byAction.length >= 2) {
+    const groups: string[] = []
+    let leading = ''
+    for (const piece of byAction) {
+      const parsed = parseSpeech(piece, sections)
+      if (parsed.named && parsed.component) { groups.push(`${leading} ${piece}`.trim()); leading = '' }
+      else if (groups.length) groups[groups.length - 1] = `${groups[groups.length - 1]} ${piece}`
+      else leading = `${leading} ${piece}`.trim()
+    }
+    return groups.length > 1 ? groups : [sentence]
+  }
   const clauses = sentence.split(CLAUSE_SPLIT).map((part) => part?.trim()).filter(Boolean).flatMap(splitAtComponents)
   if (clauses.length < 2) return [sentence]
   const groups: { text: string; component: string }[] = []
@@ -516,8 +616,10 @@ function clauseGroups(sentence: string, sections: string[] | null): string[] {
 function mergeIdentical(items: ParsedSpeech[]): ParsedSpeech[] {
   const out: ParsedSpeech[] = []
   for (const item of items) {
-    const key = item.component && (item.defect || item.unknownType) ? `${item.category}|${item.component}|${item.defect || item.unknownType}`.toLowerCase() : ''
-    const same = key ? out.find((other) => `${other.category}|${other.component}|${other.defect || other.unknownType}`.toLowerCase() === key) : undefined
+    // Identical = same part, same defect, same action, count and measure (a second "tegels" with another count is another defect)
+    const keyOf = (value: ParsedSpeech) => `${value.category}|${value.component}|${value.defect || value.unknownType}|${value.action}|${value.count}|${value.size}|${value.width}|${value.unit}`.toLowerCase()
+    const key = item.component && (item.defect || item.unknownType) ? keyOf(item) : ''
+    const same = key ? out.find((other) => keyOf(other) === key) : undefined
     if (!same) { out.push(item); continue }
     same.count = String(Math.max(Number(same.count) || 1, Number(item.count) || 1))
     if (!same.size && item.size) Object.assign(same, { size: item.size, width: item.width, unit: item.unit })

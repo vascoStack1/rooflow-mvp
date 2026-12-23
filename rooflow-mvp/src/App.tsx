@@ -941,7 +941,7 @@ function MeasureBody({ draft, onChange, kind }: Omit<PickProps, 'ctx'> & { kind:
       ) : (
         <div className="measure-input">
           <input id="draft-size" aria-label={kind === 'oppervlakte' ? 'Oppervlakte' : 'Lengte'} value={draft.size} onChange={(event) => onChange({ ...draft, size: event.target.value })} inputMode="decimal" placeholder="0,0" />
-          <span>{unitForKind(kind)}</span>
+          <span>{draft.unit || unitForKind(kind)}</span>
         </div>
       )}
     </div>
