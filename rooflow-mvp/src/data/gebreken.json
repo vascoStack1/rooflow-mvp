@@ -8,6 +8,17 @@
   "Behandelen",
   "Anders"
  ],
+ "daktypen": [
+  "Bitumen",
+  "EPDM",
+  "PVC",
+  "TPO",
+  "Pannendak",
+  "Leien",
+  "Zink",
+  "Groendak",
+  "Anders"
+ ],
  "materialen": [
   {
    "name": "SBS bitumen",

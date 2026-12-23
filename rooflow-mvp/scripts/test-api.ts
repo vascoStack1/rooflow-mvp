@@ -26,12 +26,15 @@ const tables: Record<string, Row[]> = {
 }
 
 // Minimal fake of the query builder the handler uses
+let activeTables: Record<string, Row[]> = tables
 function fakeClient(): any {
   const from = (table: string) => {
-    let rows = [...(tables[table] ?? [])]
+    let rows = [...(activeTables[table] ?? [])]
     let count = 0
     const api: any = {
       select: (_cols: string, opts?: any) => { api._count = opts?.count; return api },
+      is: (col: string, v: any) => { rows = rows.filter((r) => (r[col] ?? null) === v); return api },
+      limit: (n: number) => { rows = rows.slice(0, n); return api },
       eq: (col: string, v: any) => { rows = rows.filter((r) => r[col] === v); return api },
       in: (col: string, v: any[]) => { rows = rows.filter((r) => v.includes(r[col])); return api },
       gte: (col: string, v: any) => { rows = rows.filter((r) => r[col] >= v); return api },
@@ -54,7 +57,8 @@ function fakeClient(): any {
   }
 }
 
-async function call(path: string, opts: { key?: string | null; method?: string; header?: string; query?: Record<string, string | string[]> } = {}) {
+async function call(path: string, opts: { key?: string | null; method?: string; header?: string; query?: Record<string, string | string[]>; data?: Record<string, Row[]> } = {}) {
+  activeTables = opts.data ?? tables
   const headers: Record<string, string> = {}
   const key = opts.key === undefined ? KEY : opts.key
   if (opts.header) headers.authorization = opts.header
@@ -63,7 +67,7 @@ async function call(path: string, opts: { key?: string | null; method?: string; 
   // Mimics the dispatch of Vercel: /inspections -> index.ts (list), /inspections/<id> -> [id].ts (detail, id in req.query)
   const pathname = path.split('?')[0].replace(/\/$/, '')
   const detailId = /^\/api\/v1\/inspections\/([^/]+)$/.exec(pathname)?.[1]
-  const route = pathname === '/api/v1/inspections' ? 'list' : detailId ? 'detail' : undefined
+  const route = pathname === '/api/v1/inspections' ? 'list' : pathname === '/api/v1/gebreken' ? 'catalog' : detailId ? 'detail' : undefined
   const query = opts.query ?? (detailId ? { id: decodeURIComponent(detailId) } : undefined)
   await handle({ method: opts.method ?? 'GET', url: path, query, headers }, res, { client: fakeClient(), route })
   return { status: res.statusCode, headers: res.headers, json: res.body ? JSON.parse(res.body) : null }
@@ -94,7 +98,7 @@ r = await call('/api/v1/other'); check('unknown endpoint -> 404', r.status === 4
 
 // list
 r = await call('/api/v1/inspections'); check('default list: only definitief', r.status === 200 && r.json.data.length === 1 && r.json.data[0].id === P1 && r.json.data[0].status === 'definitief', r.json)
-check('list item fields', JSON.stringify(Object.keys(r.json.data[0])) === JSON.stringify(['id', 'projectnaam', 'adres', 'plaats', 'opdrachtgever', 'rgs_referentie', 'inspecteur', 'datum', 'status', 'aantal_gebreken', 'bijgewerkt_op']) && r.json.data[0].inspecteur.naam === 'Jan de Vries' && r.json.data[0].aantal_gebreken === 2 && r.json.data[0].rgs_referentie === 'RGS-12345' && r.json.data[0].bijgewerkt_op === '2026-01-03T10:00:00Z', r.json.data[0])
+check('list item fields', JSON.stringify(Object.keys(r.json.data[0])) === JSON.stringify(['id', 'projectnaam', 'adres', 'plaats', 'opdrachtgever', 'rgs_referentie', 'inspecteur', 'datum', 'status', 'aantal_gebreken', 'bijgewerkt_op', 'verwijderd', 'verwijderd_op']) && r.json.data[0].inspecteur.naam === 'Jan de Vries' && r.json.data[0].aantal_gebreken === 2 && r.json.data[0].rgs_referentie === 'RGS-12345' && r.json.data[0].bijgewerkt_op === '2026-01-03T10:00:00Z', r.json.data[0])
 check('rate limit headers', r.headers['x-ratelimit-limit'] === 60 && typeof r.headers['x-ratelimit-remaining'] === 'number', r.headers)
 check('no store / nosniff', r.headers['cache-control'] === 'no-store' && r.headers['x-content-type-options'] === 'nosniff', r.headers)
 r = await call('/api/v1/inspections?include=all'); check('include=all: 3 projects', r.json.data.length === 3 && r.json.pagination.total === 3, r.json.pagination)
@@ -150,6 +154,59 @@ r = await call(`/api/v1/inspections/${P3}/?include=all`); check('trailing slash 
 r = await call('/api/v1/inspections/x?include=all', { query: { id: P3, include: 'all' } }); check('id and include from req.query (Vercel [id].ts)', r.status === 200 && r.json.data.id === P3, r.json)
 r = await call('/api/v1/inspections/not-a-uuid'); check('bad id -> 400', r.status === 400, r.json)
 r = await call('/api/v1/inspections/99999999-9999-4999-8999-999999999999'); check('unknown id -> 404', r.status === 404, r.json)
+
+// ---- Round 3: catalog, soft delete, updated_since lifts the status filter
+const P4 = '44444444-4444-4444-8444-444444444444' // deleted project
+const P5 = '55555555-5555-4555-8555-555555555555' // was definitief, now te_controleren, has a deleted roof section and defect
+const v3: Record<string, Row[]> = JSON.parse(JSON.stringify(tables))
+v3.inspection_overview.push(
+  { id: P4, name: 'Verwijderd project', address: 'Oudeweg 1', city: 'Edam', inspector_name: '', inspector_email: '', created_at: '2026-03-01T10:00:00Z', updated_at: '2026-03-10T10:00:00+00:00', deleted_at: '2026-03-10T10:00:00+00:00', defect_count: 0, definitief_count: 0, status: 'open', inspection_date: '2026-03-01' },
+  { id: P5, name: 'Kozijn Noord', address: 'Noordlaan 5', city: 'Hoorn', inspector_name: 'Jan de Vries', inspector_email: 'jan@x.nl', created_at: '2026-03-20T10:00:00Z', updated_at: '2026-04-01T10:00:00+00:00', deleted_at: null, defect_count: 2, definitief_count: 1, status: 'te_controleren', inspection_date: '2026-03-20' },
+)
+v3.roof_sections.push(
+  { id: 's5', project_id: P5, name: 'Dakvlak 1', position: 0, deleted_at: null },
+  { id: 's6', project_id: P5, name: 'Dakvlak 2', position: 1, deleted_at: '2026-03-25T10:00:00+00:00' },
+)
+const base = { category: 'Doorvoeren', component: 'Ventilatoren', action: '', size: 0, width: null, unit: '', tags: [], material: '', brand: '', count: null, note: '', photo_path: null, suggested_type: '', source: 'vast' }
+v3.defects.push(
+  { ...base, id: 'd5', project_id: P5, roof_section_id: 's5', roof_section_name: 'Dakvlak 1', defect: 'Defect', status: 'Definitief', created_at: '2026-03-20T11:00:00Z', deleted_at: null },
+  { ...base, id: 'd6', project_id: P5, roof_section_id: 's5', roof_section_name: 'Dakvlak 1', defect: 'Nieuw defect', status: 'Te controleren', created_at: '2026-03-21T11:00:00Z', deleted_at: null },
+  { ...base, id: 'd7', project_id: P5, roof_section_id: 's6', roof_section_name: 'Dakvlak 2', defect: 'Weggehaald', status: 'Definitief', created_at: '2026-03-22T11:00:00Z', deleted_at: '2026-03-25T10:00:00+00:00' },
+)
+r = await call('/api/v1/inspections?include=all', { data: v3 }); check('deleted project is hidden without updated_since', r.json.data.length === 4 && !r.json.data.some((x: any) => x.id === P4), r.json.data.map((x: any) => x.id))
+r = await call('/api/v1/inspections', { data: v3 }); check('default list: still only definitief (P5 is no longer)', r.json.data.length === 1 && r.json.data[0].id === P1, r.json.data.map((x: any) => x.id))
+r = await call('/api/v1/inspections?updated_since=2026-03-01', { data: v3 })
+check('updated_since: deleted project comes back with verwijderd + verwijderd_op', r.json.data.some((x: any) => x.id === P4 && x.verwijderd === true && x.verwijderd_op === '2026-03-10T10:00:00+00:00'), r.json.data)
+check('updated_since: no longer definitief comes back with its current status', r.json.data.some((x: any) => x.id === P5 && x.status === 'te_controleren' && x.verwijderd === false && x.aantal_gebreken === 2), r.json.data)
+r = await call(`/api/v1/inspections/${P5}`, { data: v3 }); check('detail P5 without include: 404 (not definitief)', r.status === 404, r.json)
+r = await call(`/api/v1/inspections/${P5}?include=all`, { data: v3 })
+check('detail include=all: deleted section and defect stay hidden', r.status === 200 && r.json.data.dakvlakken.length === 1 && r.json.data.aantal_gebreken === 2 && !JSON.stringify(r.json).includes('Weggehaald'), r.json)
+r = await call(`/api/v1/inspections/${P5}?updated_since=2026-03-01`, { data: v3 })
+const deletedSection = r.json?.data?.dakvlakken?.find((x: any) => x.verwijderd)
+check('detail updated_since: deleted roof section and defect are reported as verwijderd', r.status === 200 && deletedSection?.naam === 'Dakvlak 2' && deletedSection.verwijderd_op === '2026-03-25T10:00:00+00:00' && deletedSection.gebreken[0]?.verwijderd === true && r.json.data.aantal_gebreken === 2, r.json)
+r = await call(`/api/v1/inspections/${P5}?updated_since=2026-04-01`, { data: v3 }); check('detail updated_since: deletions before that moment are left out', r.status === 200 && r.json.data.dakvlakken.every((x: any) => !x.verwijderd), r.json)
+r = await call(`/api/v1/inspections/${P4}`, { data: v3 }); check('deleted project detail -> 404', r.status === 404, r.json)
+r = await call(`/api/v1/inspections/${P4}?updated_since=2026-03-01`, { data: v3 }); check('deleted project detail with updated_since -> verwijderd true', r.status === 200 && r.json.data.verwijderd === true && r.json.data.verwijderd_op === '2026-03-10T10:00:00+00:00', r.json)
+
+// GET /api/v1/gebreken
+const catalogRows = { ...tables, lists: [] as Row[] }
+r = await call('/api/v1/gebreken', { data: catalogRows }); const cat = r.json?.data
+const ballast = cat?.categorieen?.find((c: any) => c.code === 'BAL')
+const tegels = ballast?.onderdelen?.find((o: any) => o.code === 'BAL-TEG')
+check('gebreken: defaults when no lists row (codes, names, measure)', r.status === 200 && ballast?.naam === 'Ballast' && tegels?.naam === 'Tegels' && tegels.measure === 'count' && tegels.afmetingen === 'oppervlakte' && /^BAL-TEG-\d\d$/.test(tegels.gebreken[0].code) && cat.bijgewerkt_op === null, r.json)
+r = await call('/api/v1/gebreken', { data: { ...tables, lists: [{ id: 'x', updated_at: '2026-05-01T10:00:00+00:00', data: { actions: ['Vervangen'], categories: [{ name: 'Ballast', code: 'BAL', onderdelen: [{ label: 'Dakplaten', code: 'BAL-TEG', measure: 'count', afmeting: 'lengte', eigenschappen: [], gebreken: ['Nieuw', 'Oud'], gebrekCodes: { Nieuw: 'BAL-TEG-09' } }] }] } }] } })
+check('gebreken: saved list wins, renamed part keeps code, bijgewerkt_op, code per text (missing -> null)', r.json.data.bijgewerkt_op === '2026-05-01T10:00:00+00:00' && r.json.data.categorieen[0].onderdelen[0].naam === 'Dakplaten' && r.json.data.categorieen[0].onderdelen[0].code === 'BAL-TEG' && r.json.data.categorieen[0].onderdelen[0].gebreken[0].code === 'BAL-TEG-09' && r.json.data.categorieen[0].onderdelen[0].afmetingen === 'lengte' && r.json.data.acties[0] === 'Vervangen', r.json)
+r = await call('/api/v1/gebreken', { key: null }); check('gebreken needs the Bearer key', r.status === 401, r.json)
+r = await call('/api/v1/gebreken', { method: 'POST' }); check('gebreken: POST -> 405', r.status === 405, r.json)
+r = await call('/api/v1/gebreken/extra'); check('gebreken/extra -> 404', r.status === 404, r.json)
+{
+  // The generated copy for the API must match the source list
+  const { readFileSync } = await import('node:fs')
+  const { DEFAULT_LISTS } = await import('../api/_lib/default-lists.ts')
+  const source = JSON.parse(readFileSync(new URL('../src/data/gebreken.json', import.meta.url), 'utf-8'))
+  delete source.bron
+  check('api/_lib/default-lists.ts matches src/data/gebreken.json (run npm run gen:api-defaults)', JSON.stringify(DEFAULT_LISTS) === JSON.stringify(source), 'verschillen')
+}
 
 // rate limit: 60 per minute per key (a fixed clock, so the window does not move)
 const now = () => 1_000_000

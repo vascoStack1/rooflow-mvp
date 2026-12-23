@@ -30,8 +30,9 @@ Een inspectie is een **project** in RooFlow. De volgende waarden worden afgeleid
 | `status` | Afgeleid van de gebreken van het project: `open` (nog geen gebreken), `te_controleren` (minstens één gebrek moet nog gecontroleerd worden), `gecontroleerd` (niets meer te controleren, maar nog niet alles definitief) of `definitief` (alle gebreken definitief). |
 | `datum` | Datum van het eerst geregistreerde gebrek. Zonder gebreken: de eerste afspraak, anders de aanmaakdatum van het project. Formaat `YYYY-MM-DD`. |
 | `inspecteur` | Naam en e-mailadres van de gebruiker die het project heeft aangemaakt. |
-| `rgs_referentie` | Optioneel RGS+-nummer van het project (`null` als niet ingevuld). In de lijst en in het detail. |
-| `bijgewerkt_op` | Tijdstip van de laatste wijziging aan het project, de dakvlakken, de gebreken of de foto's (ISO 8601, UTC). In de lijst en in het detail; te filteren met `updated_since`. |
+| `rgs_referentie` | Optionele RGS+ objectnaam van het project: vrije tekst, ook letters (`null` als niet ingevuld). In de lijst en in het detail. De naam van het veld blijft `rgs_referentie`. |
+| `bijgewerkt_op` | Tijdstip van de laatste wijziging aan het project, de dakvlakken, de gebreken of de foto's (ISO 8601, UTC). In de lijst en in het detail; te filteren met `updated_since`. Ook een verwijdering telt als wijziging. |
+| `verwijderd`, `verwijderd_op` | `true` en het tijdstip (ISO 8601, UTC) voor een verwijderde inspectie, dakvlak of gebrek; anders `false` en `null`. Verwijderde items worden alleen teruggegeven samen met `updated_since` (zie hieronder). |
 
 **Standaard** geeft de API alleen definitieve inspecties (en daarbinnen alleen definitieve gebreken). Met `?include=all` krijg je
 alles, ongeacht status. Een expliciet `status`-filter bij de lijst heft de standaard ook op.
@@ -49,7 +50,7 @@ Lijst met inspecties, nieuwste datum eerst.
 | `from`, `to` | Datumbereik (inclusief), `YYYY-MM-DD`. |
 | `address` | Deel van het adres of de plaats (niet hoofdlettergevoelig). |
 | `status` | Eén of meer statussen, komma-gescheiden: `open`, `te_controleren`, `gecontroleerd`, `definitief`. |
-| `updated_since` | Alleen inspecties met `bijgewerkt_op` op of na dit moment: een datum (`2026-12-01`) of datum met tijd (`2026-12-01T10:30:00Z`, ISO 8601). Een `+` in de tijdzone stuur je als `%2B`. Handig om alleen wijzigingen op te halen. |
+| `updated_since` | Alleen inspecties met `bijgewerkt_op` op of na dit moment: een datum (`2026-12-01`) of datum met tijd (`2026-12-01T10:30:00Z`, ISO 8601). Een `+` in de tijdzone stuur je als `%2B`. Handig om alleen wijzigingen op te halen. **Met `updated_since` geldt het volgende:** (1) de standaard "alleen definitief" vervalt, dus een inspectie die niet meer definitief is komt terug met zijn actuele `status`; (2) verwijderde inspecties komen terug met `verwijderd: true` en `verwijderd_op`. Zonder `updated_since` blijft het gedrag zoals hierboven (alleen definitief, geen verwijderde items). |
 | `include` | `all`: ook niet-definitieve inspecties. |
 | `limit` | Aantal resultaten, 1 t/m 100, standaard 25. |
 | `offset` | Aantal resultaten om over te slaan, standaard 0. |
@@ -157,6 +158,50 @@ curl -s "https://<jouw-vercel-domein>/api/v1/inspections/11111111-1111-4111-8111
 }
 ```
 
+### `GET /api/v1/gebreken`
+
+De actuele lijst met categorieën, onderdelen en gebreken, zoals kantoor hem beheert in Lijsten beheren, met de vaste codes. Zelfde Bearer-authenticatie, geen parameters.
+
+```bash
+curl -s "https://<jouw-vercel-domein>/api/v1/gebreken" -H "Authorization: Bearer $BAUDEX_API_KEY"
+```
+
+```json
+{
+  "data": {
+    "bijgewerkt_op": "2026-05-01T10:00:00+00:00",
+    "categorieen": [
+      {
+        "code": "BAL",
+        "naam": "Ballast",
+        "onderdelen": [
+          {
+            "code": "BAL-TEG",
+            "naam": "Tegels",
+            "measure": "count",
+            "afmetingen": "oppervlakte",
+            "eigenschappen": [],
+            "gebreken": [{ "code": "BAL-TEG-01", "tekst": "De aanwezige tegels liggen los" }]
+          }
+        ]
+      }
+    ],
+    "acties": ["Vervangen", "Repareren", "Reinigen", "Controleren", "Behandelen", "Anders"]
+  }
+}
+```
+
+`measure` is `count` bij telbare onderdelen (aantal verplicht, afmetingen optioneel), anders `null`. `afmetingen` is het soort afmeting dat bij een gebrek van dit onderdeel hoort: `lengte_x_breedte`, `oppervlakte`, `lengte` of `geen`. `bijgewerkt_op` is de laatste wijziging van de lijst (`null` zolang alleen de standaardlijst bestaat). Codes veranderen nooit bij hernoemen; een nieuw item krijgt een nieuwe code.
+
+## Verwijderde items
+
+Projecten, dakvlakken en gebreken worden in RooFlow niet echt verwijderd maar krijgen een verwijdertijdstip. De app verbergt ze. Met `?updated_since=` geeft de API ze terug met `"verwijderd": true` en `verwijderd_op`, zodat Baudex ze ook bij zich kan verwijderen:
+
+- In de lijst: een verwijderde inspectie (`verwijderd: true`).
+- In het detail met `updated_since`: ook dakvlakken en gebreken die sinds dat moment zijn verwijderd. Een verwijderde inspectie geeft dan `200` met `verwijderd: true` (zonder `updated_since` is het `404`).
+- Verwijderen werkt `bijgewerkt_op` van de inspectie bij, dus de inspectie valt onder `updated_since`.
+- `aantal_gebreken` telt alleen gebreken die niet verwijderd zijn.
+
 ## Velden van een gebrek
 
 | Veld | Uitleg |
@@ -177,6 +222,7 @@ curl -s "https://<jouw-vercel-domein>/api/v1/inspections/11111111-1111-4111-8111
 | `voorgesteld_type` | Gesproken gebrek dat niet in de lijst stond en door een dakdekker is voorgesteld; `null` als er geen voorstel is. |
 | `foto_url` | Tijdelijke link naar de foto, **1 uur geldig**; `null` zonder foto. Haal de foto binnen dat uur op of vraag de inspectie opnieuw op. |
 | `aangemaakt_op` | Tijdstip van registratie (ISO 8601, UTC). |
+| `verwijderd`, `verwijderd_op` | `true` en het tijdstip voor een verwijderd gebrek (alleen met `updated_since`), anders `false` en `null`. |
 
 **`afmetingen`** heeft altijd een `type`:
 

@@ -1,14 +1,14 @@
 // Run with: npm run test:speech
 // Checks that one recording with several defects is split per sentence, that location sentences stay out of the
 // note, that synonyms and managed properties are recognized (default lists from src/data/gebreken.json).
-import { applyLists, codesFor, defaultLists, withCodes, parseProjectSpeech, parseSpeechMulti, type ProjectDraft, type SpeechContext } from '../src/lib/speech.ts'
+import { applyLists, canonicalSection, codesFor, defaultLists, withCodes, parseProjectSpeech, parseSpeechMulti, type ProjectDraft, type SpeechContext } from '../src/lib/speech.ts'
 
 const lists = defaultLists()
 // A property that was added later in "Lijsten beheren"
 lists.categories.find((category) => category.name === 'Doorvoeren')!.onderdelen.find((item) => item.label === 'Lichtkoepels')!.eigenschappen.push('Transparant')
 applyLists(lists)
 
-type Expect = { category?: string; count?: string; unit?: string; component: string; defect?: string; action?: string; tags?: string[]; noteHas?: string[]; noteNot?: string[]; size?: string }
+type Expect = { roofSection?: string; category?: string; count?: string; unit?: string; component: string; defect?: string; action?: string; tags?: string[]; noteHas?: string[]; noteNot?: string[]; size?: string }
 type Case = { name: string; text: string; ctx?: SpeechContext; items: Expect[]; skipped?: string[] }
 
 const cases: Case[] = [
@@ -82,6 +82,21 @@ const cases: Case[] = [
     text: 'Honderd losse tegels moeten vervangen worden. 4 afvoeren zijn verstopt',
     items: [{ component: 'Tegels', count: '100', action: 'Vervangen', noteNot: ['honderd', 'losse'] }, { component: 'Hemelwaterafvoeren', count: '4', noteNot: ['4'] }],
   },
+  ...['mud curling', 'mat curling', 'modcurling', 'mudcurl', 'mudcurling', 'mod curling'].map((word) => ({
+    name: `spraakfout "${word}" is Mudcurling`,
+    text: `op het dakvlak zie ik ${word}`,
+    items: [{ category: 'Dakvlak plat', component: 'Mudcurling' }],
+  })),
+  ...['pimpeling', 'pimping', 'pimpel', 'pimple', 'pimpling'].map((word) => ({
+    name: `spraakfout "${word}" is Pimpling`,
+    text: `er is ${word} aanwezig op het dak`,
+    items: [{ category: 'Dakvlak plat', component: 'Pimpling' }],
+  })),
+  {
+    name: 'dakvlak één / een / 1 is hetzelfde dakvlak',
+    text: 'Dakvlak een: de pluvia-afvoer is lek',
+    items: [{ component: 'Hemelwaterafvoeren', roofSection: 'Dakvlak 1' }],
+  },
   {
     name: 'één zin over twee onderdelen wordt twee gebreken (synoniemen stoeptegels, boeideel)',
     text: 'De stoeptegels liggen los en het boeideel is beschadigd.',
@@ -115,6 +130,7 @@ for (const test of cases) {
     check(`${label} onderdeel ${want.component}`, got.component === want.component, `kreeg ${got.component}`)
     if (want.defect !== undefined) check(`${label} gebrek`, got.defect === want.defect, `kreeg ${got.defect}`)
     if (want.action !== undefined) check(`${label} actie ${want.action}`, got.action === want.action, `kreeg ${got.action}`)
+    if (want.roofSection !== undefined) check(`${label} dakvlak ${want.roofSection}`, got.roofSection === want.roofSection, `kreeg ${got.roofSection}`)
     if (want.category !== undefined) check(`${label} categorie ${want.category}`, got.category === want.category, `kreeg ${got.category}`)
     if (want.count !== undefined) check(`${label} aantal ${want.count}`, got.count === want.count, `kreeg ${got.count}`)
     if (want.unit !== undefined) check(`${label} eenheid ${want.unit}`, got.unit === want.unit, `kreeg ${got.unit}`)
@@ -130,11 +146,17 @@ for (const test of cases) {
 const projectCases: { text: string; want: Partial<ProjectDraft> }[] = [
   { text: 'Nieuw project voor VVV E de Linde Kerkstraat 12 in Purmerend contactpersoon Peter de Vries 0612345678 400 vierkante meter', want: { name: 'VvE De Linde', address: 'Kerkstraat 12', city: 'Purmerend', contact: 'Peter de Vries', phone: '06 12 34 56 78', area: '400' } },
   { text: 'Nieuw project voor v.v.e. Zonnehof Dorpsweg 7a in Edam bitumen 250 vierkante meter', want: { name: 'VvE Zonnehof', address: 'Dorpsweg 7a', city: 'Edam', roofType: 'Bitumen', area: '250' } },
-  { text: 'project voor V V E Waterlinie Parklaan 3 te Zaandam telefoon 06-87654321 pannen', want: { name: 'VvE Waterlinie', address: 'Parklaan 3', city: 'Zaandam', phone: '06 87 65 43 21', roofType: 'Schuin dak (pannen)' } },
+  { text: 'project voor V V E Waterlinie Parklaan 3 te Zaandam telefoon 06-87654321 pannen', want: { name: 'VvE Waterlinie', address: 'Parklaan 3', city: 'Zaandam', phone: '06 87 65 43 21', roofType: 'Pannendak' } },
   { text: 'Nieuw project voor VV de Linde Kerkstraat 12 in Purmerend', want: { name: 'VvE De Linde', address: 'Kerkstraat 12', city: 'Purmerend' } },
   { text: 'Nieuw project voor VVE Zonnehof Dorpsweg 7a in Edam', want: { name: 'VvE Zonnehof', address: 'Dorpsweg 7a' } },
   { text: 'Nieuw project voor VvE De Linde Kerkstraat 12 in Purmerend RGS nummer 123456 400 vierkante meter', want: { name: 'VvE De Linde', address: 'Kerkstraat 12', rgsReference: '123456', area: '400' } },
   { text: 'project voor VvE Zon Dorpsweg 7 in Edam RGS+ nummer 12-345 contactpersoon Peter de Vries', want: { rgsReference: '12-345', contact: 'Peter de Vries' } },
+  { text: 'Nieuw project voor VvE De Linde Kerkstraat 12 in Purmerend RGS objectnaam Blok A Noord contactpersoon Peter de Vries', want: { name: 'VvE De Linde', rgsReference: 'Blok A Noord', contact: 'Peter de Vries' } },
+  { text: 'project voor VvE Zon Dorpsweg 7 in Edam RGS+ objectnaam Zonnehof, TPO dak 300 vierkante meter', want: { rgsReference: 'Zonnehof', roofType: 'TPO', area: '300' } },
+  { text: 'Voor VvE Eik Dorpsweg 9 in Edam groendak', want: { roofType: 'Groendak' } },
+  { text: 'Voor VvE Eik Dorpsweg 9 in Edam leien', want: { roofType: 'Leien' } },
+  { text: 'Voor VvE Eik Dorpsweg 9 in Edam zinken dak', want: { roofType: 'Zink' } },
+  { text: 'Voor VvE Eik Dorpsweg 9 in Edam plat dak', want: { roofType: '' } },
   { text: 'Voor basisschool de regenboog Julianaplein 21 in Hoorn EPDM', want: { name: 'Basisschool De Regenboog', address: 'Julianaplein 21', city: 'Hoorn', roofType: 'EPDM' } },
 ]
 for (const test of projectCases) {
@@ -196,6 +218,13 @@ check('codes: own text has no defect code', codesFor('Ballast', 'Tegels', 'Eigen
   for (const category of old.categories) { delete category.code; for (const item of category.onderdelen) { delete item.code; delete item.gebrekCodes; delete item.defectSeq } }
   check('codes: old list without codes gets the standard ones', teg(withCodes(old))!.code === code && teg(withCodes(old))!.gebrekCodes![gebrek] === gebrekCode, '')
 }
+// Roof sections: spoken numbers match an existing section, no duplicate
+const sectionsOf = ['Dakvlak 1', 'Dakvlak 2', 'Dakvlak A']
+for (const [spoken, want] of [['Dakvlak een', 'Dakvlak 1'], ['dakvlak één', 'Dakvlak 1'], ['dakvlak 1', 'Dakvlak 1'], ['dakvlak 01', 'Dakvlak 1'], ['dakvlak twee', 'Dakvlak 2'], ['dakvlak a', 'Dakvlak A'], ['dakvlak drie', 'Dakvlak 3']] as const) {
+  const got = parseSpeechMulti(`${spoken} de pluvia-afvoer is lek`, sectionsOf).items[0]?.roofSection
+  check(`dakvlak "${spoken}" -> ${want}`, got === want, `kreeg ${got}`)
+}
+check('canonicalSection: "Dakvlak één" = bestaand "Dakvlak 1"', canonicalSection('Dakvlak één', sectionsOf) === 'Dakvlak 1', canonicalSection('Dakvlak één', sectionsOf))
 // Count stays empty until the inspector fills it in
 check('count is empty by default', parseSpeechMulti('De pluvia-afvoer is lek').items[0].count === '', parseSpeechMulti('De pluvia-afvoer is lek').items[0].count)
 

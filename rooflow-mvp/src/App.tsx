@@ -4,7 +4,7 @@ import { supabase, supabaseConfigured } from './lib/supabase'
 import gebrekenData from './data/gebreken.json'
 import * as db from './lib/db'
 import { compactText, type ListItem } from './lib/recognize'
-import { codesFor, withCodes, EMPTY_PROJECT_DRAFT, parseProjectSpeech, type ProjectDraft, parseSpeechMulti, NUM_WORDS, NUM_WORD_PATTERN, type Recognition, ACTIONS, CATEGORIES, EMPTY_DRAFT, LISTS, MATERIAL_ITEMS, BRAND_ITEMS, DEFAULT_CATEGORY, applyLists, afmetingOf, isCountable, categoryOf, componentOf, defaultLists, fmtNum, parseSpeech, unitForKind, type Afmeting, type CategoryData, type ComponentData, type Draft, type ListCategory, type ListsData, type ParsedSpeech } from './lib/speech'
+import { canonicalSection, ROOF_TYPES, codesFor, withCodes, EMPTY_PROJECT_DRAFT, parseProjectSpeech, type ProjectDraft, parseSpeechMulti, NUM_WORDS, NUM_WORD_PATTERN, type Recognition, ACTIONS, CATEGORIES, EMPTY_DRAFT, LISTS, MATERIAL_ITEMS, BRAND_ITEMS, DEFAULT_CATEGORY, applyLists, afmetingOf, isCountable, categoryOf, componentOf, defaultLists, fmtNum, parseSpeech, unitForKind, type Afmeting, type CategoryData, type ComponentData, type Draft, type ListCategory, type ListsData, type ParsedSpeech } from './lib/speech'
 import { addDays, deleteAppointment, getAppointments, isoWeekNumber, parseISODate, saveAppointment, startOfWeek, toISODate, type Appointment } from './agendaService'
 
 type Screen =
@@ -82,7 +82,6 @@ type Project = {
 
 type ProjectFields = Omit<Project, 'id' | 'createdAt' | 'roofSections' | 'completed' | 'inspectorName' | 'inspectorEmail'>
 
-const ROOF_TYPES = ['Bitumen plat dak', 'EPDM', 'PVC', 'Schuin dak (pannen)', 'Anders']
 const PROJECTS_KEY = 'rooflow.projects.v1'
 
 const toProjectDraft = (p: Project): ProjectDraft => ({
@@ -827,11 +826,13 @@ function SectionPick({ draft, onChange, ctx }: PickProps) {
       </div>
     )
   }
-  const isNew = Boolean(draft.roofSection) && !ctx.sections.includes(draft.roofSection)
+  // "Dakvlak één" / "dakvlak 01" is the existing "Dakvlak 1": no second section
+  const canon = canonicalSection(draft.roofSection, ctx.sections)
+  const isNew = Boolean(draft.roofSection) && !ctx.sections.includes(canon)
   return (
     <div className={`choice-section ${missingSection ? 'is-missing' : ''}`} data-missing={missingSection || undefined}>
       <div className="choice-title"><Icon name="roof" size={19} /> Dakvlak <span>*</span>{missingSection && <RequiredTag />}</div>
-      <ChipGroup options={isNew ? [...ctx.sections, draft.roofSection] : ctx.sections} value={draft.roofSection} onChange={(roofSection) => onChange({ ...draft, roofSection })} />
+      <ChipGroup options={isNew ? [...ctx.sections, canon] : ctx.sections} value={canon} onChange={(roofSection) => onChange({ ...draft, roofSection })} />
       {isNew && <div className="field-note">“{draft.roofSection}” is nieuw en wordt aan het project toegevoegd.</div>}
       {!draft.roofSection && <div className="field-note">Kies het dakvlak waar het gebrek zit.</div>}
     </div>
@@ -1320,10 +1321,17 @@ function ProjectForm({ draft, onChange }: { draft: ProjectDraft; onChange: (draf
       {field('city', 'Plaats')}
       {field('contact', 'Contactpersoon')}
       {field('phone', 'Telefoon', { type: 'tel', inputMode: 'tel' })}
-      {field('roofType', 'Daktype', { list: 'roof-types' })}
-      <datalist id="roof-types">{ROOF_TYPES.map((type) => <option key={type} value={type} />)}</datalist>
+      <label className="login-field" htmlFor="pf-roofType">
+        <span>Daktype</span>
+        <select id="pf-roofType" value={draft.roofType} onChange={(event) => set({ roofType: event.target.value })}>
+          <option value="">Kies een daktype</option>
+          {/* A type that is no longer in the list (older projects) stays selectable */}
+          {draft.roofType && !ROOF_TYPES.some((type) => type.toLowerCase() === draft.roofType.toLowerCase()) && <option value={draft.roofType}>{draft.roofType}</option>}
+          {ROOF_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
+        </select>
+      </label>
       {field('area', 'Oppervlakte (m²)', { inputMode: 'decimal' })}
-      {field('rgsReference', 'RGS+-nummer (optioneel)')}
+      {field('rgsReference', 'RGS+ objectnaam (optioneel)')}
       <label className="login-field wide" htmlFor="pf-notes">
         <span>Notities</span>
         <textarea id="pf-notes" rows={3} value={draft.notes} onChange={(event) => set({ notes: event.target.value })} />
@@ -1409,9 +1417,9 @@ function ProjectDetail({
   )
 }
 
-type ListsTab = 'gebreken' | 'materialen' | 'merken' | 'eigenschappen' | 'acties'
+type ListsTab = 'gebreken' | 'materialen' | 'merken' | 'eigenschappen' | 'acties' | 'daktypen'
 
-const ListsTabs: [ListsTab, string][] = [['gebreken', 'Gebreken'], ['materialen', 'Materialen'], ['merken', 'Merken'], ['eigenschappen', 'Eigenschappen'], ['acties', 'Acties']]
+const ListsTabs: [ListsTab, string][] = [['gebreken', 'Gebreken'], ['materialen', 'Materialen'], ['merken', 'Merken'], ['eigenschappen', 'Eigenschappen'], ['acties', 'Acties'], ['daktypen', 'Daktypen']]
 
 const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
@@ -1529,7 +1537,7 @@ function AliasListEditor({ items, usageOf, onChange, placeholder }: { items: Lis
   )
 }
 
-function ListsManager({ lists, defects, custom, unsynced, onChange, onReset, suggestions, onSuggestion }: { lists: ListsData; defects: Defect[]; custom: boolean; unsynced: boolean; onChange: (lists: ListsData) => void; onReset: () => void; suggestions: { id: string; category: string; component: string; text: string }[]; onSuggestion: (suggestion: { category: string; component: string; text: string }, add: boolean) => void }) {
+function ListsManager({ lists, defects, projects, custom, unsynced, onChange, onReset, suggestions, onSuggestion }: { lists: ListsData; defects: Defect[]; projects: Project[]; custom: boolean; unsynced: boolean; onChange: (lists: ListsData) => void; onReset: () => void; suggestions: { id: string; category: string; component: string; text: string }[]; onSuggestion: (suggestion: { category: string; component: string; text: string }, add: boolean) => void }) {
   const [tab, setTab] = useState<ListsTab>('gebreken')
   const [categoryName, setCategoryName] = useState(DEFAULT_CATEGORY)
   const [componentName, setComponentName] = useState('')
@@ -1541,6 +1549,7 @@ function ListsManager({ lists, defects, custom, unsynced, onChange, onReset, sug
     setCategory(category.name, { onderdelen: category.onderdelen.map((item) => (item.label === label ? { ...item, ...patch } : item)) })
 
   const countWhere = (test: (defect: Defect) => boolean) => defects.filter(test).length
+  const countProjects = (test: (project: Project) => boolean) => projects.filter(test).length
   const inCategory = (defect: Defect) => defect.category === category?.name
   const inComponent = (defect: Defect) => inCategory(defect) && defect.component === component?.label
 
@@ -1677,6 +1686,13 @@ function ListsManager({ lists, defects, custom, unsynced, onChange, onReset, sug
         </section>
       )}
 
+      {tab === 'daktypen' && (
+        <section className="detail-card">
+          <StringListEditor items={lists.roofTypes ?? ROOF_TYPES} placeholder="Nieuw daktype" usageOf={(type) => countProjects((project) => project.roofType.toLowerCase() === type.toLowerCase())} onChange={(roofTypes) => onChange({ ...lists, roofTypes })} />
+          <div className="field-note">Dit zijn de keuzes bij Daktype in de projectgegevens. Spraak vult de passende optie in (bitumen, EPDM, PVC, TPO, pannen, leien, zink, groendak).</div>
+        </section>
+      )}
+
       <div className="lists-footer">
         <small>{unsynced ? 'Nog niet gesynchroniseerd met de server (zie Synchronisatie).' : custom ? 'Gedeeld met alle gebruikers.' : 'Standaardlijsten.'}</small>
         <button type="button" className="action-button secondary" disabled={!custom} onClick={() => { if (window.confirm('Alle lijsten terugzetten naar de standaardwaarden? Eigen wijzigingen gaan verloren. Bestaande gebreken blijven staan.')) onReset() }}>Terug naar standaard</button>
@@ -1799,6 +1815,7 @@ function App() {
   const [legacy, setLegacy] = useState<db.LegacyBundle | null>(null)
   const [uploading, setUploading] = useState(false)
   const [syncing, setSyncing] = useState(false)
+  const [projectFilter, setProjectFilter] = useState<'all' | 'open'>('all')
   const [tried, setTried] = useState(false)
   const lastProjects = useRef<Project[] | null>(null)
   const lastDefects = useRef<Defect[] | null>(null)
@@ -2432,16 +2449,30 @@ function App() {
   }
 
   const startWatchRef = useRef<number | null>(null)
-  const restartsRef = useRef<number[]>([])
+  const restartTimerRef = useRef<number | null>(null)
+  const failedStartsRef = useRef(0)
+  const networkErrorsRef = useRef(0)
+  const sessionStartedAtRef = useRef(0)
+  const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null)
   const clearStartWatch = () => {
     if (startWatchRef.current) window.clearTimeout(startWatchRef.current)
     startWatchRef.current = null
+    if (restartTimerRef.current) window.clearTimeout(restartTimerRef.current)
+    restartTimerRef.current = null
+  }
+  // The screen must not lock while recording (iOS stops the microphone then)
+  const holdScreen = async (on: boolean) => {
+    try {
+      if (on) wakeLockRef.current = await (navigator as unknown as { wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> } }).wakeLock?.request('screen') ?? null
+      else { await wakeLockRef.current?.release(); wakeLockRef.current = null }
+    } catch { /* not supported or refused: recording still works */ }
   }
 
   // Stops the recording after a problem and shows the real reason (error bar and note under the button)
   const failRecording = (message: string) => {
     isRecordingRef.current = false
     clearStartWatch()
+    void holdScreen(false)
     setRecording(false)
     setListening(false)
     stopTimer()
@@ -2449,6 +2480,8 @@ function App() {
     db.reportError(message)
   }
 
+  // The recording runs until the user taps stop: every session that ends by itself (Safari after a pause, Chrome after
+  // about a minute, a short network hiccup) is restarted and its text is glued to what was said before. No length limit.
   const createRecognition = () => {
     const rec = new SpeechRec()
     rec.lang = 'nl-NL'
@@ -2459,11 +2492,13 @@ function App() {
     rec.onaudiostart = () => clearStartWatch()
     rec.onstart = () => {
       clearStartWatch()
+      sessionStartedAtRef.current = Date.now()
       if (isRecordingRef.current) setListening(true)
     }
     rec.onresult = (e: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
       if (!isRecordingRef.current) return
-      restartsRef.current = []
+      failedStartsRef.current = 0
+      networkErrorsRef.current = 0
       let text = ''
       for (let i = 0; i < e.results.length; i++) text += e.results[i][0].transcript + ' '
       sessionRef.current = text.trim()
@@ -2472,31 +2507,41 @@ function App() {
     rec.onerror = (e: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
       // "no-speech" and "aborted" are normal when a session ends by itself; onend starts the next one
       if (e.error === 'no-speech' || e.error === 'aborted') return
+      // A network hiccup is not the end of the recording: onend restarts it (give up after 5 in a row)
+      if (e.error === 'network' && ++networkErrorsRef.current <= 5) return
       failRecording(speechErrorText(String(e.error), e.message))
     }
     rec.onend = () => {
       if (!isRecordingRef.current) return
-      // The session ended by itself (Safari does this after a short pause): keep the text and restart right away.
+      // Keep what was said and restart.
       committedRef.current = joinText(committedRef.current, sessionRef.current)
       sessionRef.current = ''
       setListening(false)
-      // A session that ends again at once, over and over, means it cannot start: say so instead of flickering
-      const now = Date.now()
-      restartsRef.current = [...restartsRef.current.filter((time) => now - time < 4000), now]
-      if (restartsRef.current.length > 5) {
-        failRecording('Spraakherkenning stopt steeds direct na het starten. Controleer de microfoontoestemming en Dicteren/Siri (Instellingen) of typ de tekst in het veld hieronder.')
+      const started = sessionStartedAtRef.current > 0
+      const lasted = started ? Date.now() - sessionStartedAtRef.current : 0
+      sessionStartedAtRef.current = 0
+      // Sessions that never start (no permission, no microphone) are reported after a few tries; a session that did start is
+      // restarted for as long as the user wants, a little slower when it keeps ending at once.
+      failedStartsRef.current = started ? 0 : failedStartsRef.current + 1
+      if (failedStartsRef.current >= 6) {
+        failRecording('Spraakherkenning start niet. Controleer de microfoontoestemming en Dicteren/Siri (Instellingen) of typ de tekst in het veld hieronder.')
         return
       }
-      try {
-        rec.start()
-      } catch {
+      const delay = started ? (lasted < 1500 ? 400 : 60) : 500 * failedStartsRef.current
+      restartTimerRef.current = window.setTimeout(() => {
+        restartTimerRef.current = null
+        if (!isRecordingRef.current) return
         try {
-          recognitionRef.current = createRecognition()
-          recognitionRef.current.start()
-        } catch (err) {
-          failRecording(`Spraakherkenning kon niet opnieuw starten: ${String(err)}`)
+          rec.start()
+        } catch {
+          try {
+            recognitionRef.current = createRecognition()
+            recognitionRef.current.start()
+          } catch (err) {
+            failRecording(`Spraakherkenning kon niet opnieuw starten: ${String(err)}`)
+          }
         }
-      }
+      }, delay)
     }
     return rec
   }
@@ -2504,6 +2549,7 @@ function App() {
   const cancelRecording = () => {
     isRecordingRef.current = false
     clearStartWatch()
+    void holdScreen(false)
     setRecording(false)
     setListening(false)
     stopTimer()
@@ -2522,6 +2568,7 @@ function App() {
       const text = joinText(committedRef.current, sessionRef.current)
       isRecordingRef.current = false
       clearStartWatch()
+      void holdScreen(false)
       setRecording(false)
       setListening(false)
       stopTimer()
@@ -2539,8 +2586,11 @@ function App() {
     db.clearError()
     committedRef.current = transcript.trim()
     sessionRef.current = ''
-    restartsRef.current = []
+    failedStartsRef.current = 0
+    networkErrorsRef.current = 0
+    sessionStartedAtRef.current = 0
     isRecordingRef.current = true
+    void holdScreen(true)
     try {
       recognitionRef.current = createRecognition()
       recognitionRef.current.start()
@@ -2592,6 +2642,11 @@ function App() {
   }
 
   const draftValid = missingKeys(draft).length === 0
+  // Inspections that are not finished: they have defects and not all of them are final
+  const openProjects = projects.filter((project) => {
+    const own = defects.filter((defect) => defect.projectId === project.id)
+    return own.length > 0 && own.some((defect) => defect.status !== 'Definitief')
+  })
 
   const buildDefect = (draft: Draft, source: Defect['source'], photo?: string | null): Defect => {
     // A counted part without a measure keeps no size at all (no "0 × 0")
@@ -2602,7 +2657,7 @@ function App() {
       projectId: activeInspection?.id ?? null,
       projectName: activeInspection?.name ?? (looseLocation.projectName || 'Geen project'),
       location,
-      roofSection: draft.roofSection.trim(),
+      roofSection: canonicalSection(draft.roofSection, sectionNames),
       category: draft.category,
       component: draft.component,
       defect: draft.defect.trim(),
@@ -2627,8 +2682,8 @@ function App() {
   const draftIsValid = (draft: Draft) => missingKeys(draft).length === 0
 
   const ensureSection = (name: string) => {
-    if (activeInspection && !activeInspection.roofSections.some((section) => section.name === name)) {
-      updateSections(activeInspection.id, [...activeInspection.roofSections, { id: newId(), name }])
+    if (activeInspection && !activeInspection.roofSections.some((section) => section.name === canonicalSection(name, sectionNames))) {
+      updateSections(activeInspection.id, [...activeInspection.roofSections, { id: newId(), name: canonicalSection(name, sectionNames) }])
     }
   }
 
@@ -2761,11 +2816,19 @@ function App() {
           </div>
           <Icon name="chevron" size={18} />
         </button>
-        <button className="today-card" onClick={() => { setActiveInspectionId(null); navigate('projects') }}>
+        <button className="today-card" onClick={() => { setActiveInspectionId(null); setProjectFilter('all'); navigate('projects') }}>
           <div className="today-icon"><Icon name="roof" size={22} /></div>
           <div>
             <div className="small-label">{isOffice ? 'Projecten' : 'Mijn projecten'}</div>
             <div className="today-title">{projects.length} {projects.length === 1 ? 'project' : 'projecten'}</div>
+          </div>
+          <Icon name="chevron" size={18} />
+        </button>
+        <button className="today-card open-inspections" onClick={() => { setActiveInspectionId(null); setProjectFilter('open'); navigate('projects') }}>
+          <div className="today-icon"><Icon name="clock" size={22} /></div>
+          <div>
+            <div className="small-label">Lopende inspecties</div>
+            <div className="today-title">{openProjects.length} {openProjects.length === 1 ? 'inspectie' : 'inspecties'} nog niet afgerond</div>
           </div>
           <Icon name="chevron" size={18} />
         </button>
@@ -2879,11 +2942,15 @@ function App() {
   } else if (screen === 'projects') {
     content = (
       <div className="screen-content">
-        <SectionTitle eyebrow="Projecten" title={isOffice ? 'Projecten' : 'Mijn projecten'} intro={`${projects.length} ${projects.length === 1 ? 'project' : 'projecten'}`} />
+        <SectionTitle eyebrow="Projecten" title={projectFilter === 'open' ? 'Lopende inspecties' : isOffice ? 'Projecten' : 'Mijn projecten'} intro={projectFilter === 'open' ? `${openProjects.length} nog niet afgerond (niet alle gebreken definitief)` : `${projects.length} ${projects.length === 1 ? 'project' : 'projecten'}`} />
+        <div className="filter-chips" role="tablist">
+          <button type="button" role="tab" aria-selected={projectFilter === 'all'} className={`chip ${projectFilter === 'all' ? 'selected' : ''}`} onClick={() => setProjectFilter('all')}>Alle ({projects.length})</button>
+          <button type="button" role="tab" aria-selected={projectFilter === 'open'} className={`chip ${projectFilter === 'open' ? 'selected' : ''}`} onClick={() => setProjectFilter('open')}>Niet afgerond ({openProjects.length})</button>
+        </div>
         <button className="action-button primary agenda-new" onClick={newProject}>+ Nieuw project</button>
-        {projects.length === 0 && <div className="office-empty">Nog geen projecten. Maak er een met “+ Nieuw project”.</div>}
+        {(projectFilter === 'open' ? openProjects : projects).length === 0 && <div className="office-empty">{projectFilter === 'open' ? 'Geen lopende inspecties.' : 'Nog geen projecten. Maak er een met “+ Nieuw project”.'}</div>}
         <div className="project-list">
-          {projects.map((project) => (
+          {(projectFilter === 'open' ? openProjects : projects).map((project) => (
             <button key={project.id} className="project-card" onClick={() => openProject(project.id)}>
               <div>
                 <strong>{project.name}</strong>
@@ -2900,7 +2967,7 @@ function App() {
     content = (
       <div className="screen-content lists-screen">
         <SectionTitle eyebrow="Instellingen" title="Lijsten beheren" intro="Pas de keuzelijsten aan. Ze worden gebruikt in de formulieren en bij spraakherkenning." />
-        <ListsManager lists={lists} defects={defects} custom={listsCustom} unsynced={sync.items.some((item) => item.table === 'lists')} onChange={changeLists} onReset={resetLists} suggestions={suggestions} onSuggestion={resolveSuggestion} />
+        <ListsManager lists={lists} defects={defects} projects={projects} custom={listsCustom} unsynced={sync.items.some((item) => item.table === 'lists')} onChange={changeLists} onReset={resetLists} suggestions={suggestions} onSuggestion={resolveSuggestion} />
         <Footer />
       </div>
     )

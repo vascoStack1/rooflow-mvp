@@ -17,11 +17,12 @@ export type ComponentData = {
 }
 export type CategoryData = { id: string; name: string; code?: string; materials: string[]; brands: string[]; onderdelen: ComponentData[] }
 export type ListCategory = { name: string; code?: string; materialAndBrand: boolean; onderdelen: ComponentData[] }
-export type ListsData = { actions: string[]; materials: ListItem[]; brands: ListItem[]; categories: ListCategory[] }
+export type ListsData = { actions: string[]; materials: ListItem[]; brands: ListItem[]; categories: ListCategory[]; /** Choices for "Daktype" in the project details */ roofTypes: string[] }
 
 export function defaultLists(): ListsData {
   const data = gebrekenData as unknown as {
     acties: string[]
+    daktypen: string[]
     materialen: { name: string; aliassen: string[] }[]
     merken: { name: string; aliassen: string[] }[]
     categories: { name: string; code?: string; materiaalEnMerk: boolean; onderdelen: ComponentData[] }[]
@@ -29,6 +30,7 @@ export function defaultLists(): ListsData {
   const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value))
   return {
     actions: [...data.acties],
+    roofTypes: [...data.daktypen],
     materials: data.materialen.map((item) => ({ name: item.name, aliases: [...item.aliassen] })),
     brands: data.merken.map((item) => ({ name: item.name, aliases: [...item.aliassen] })),
     categories: data.categories.map((category) => ({ name: category.name, code: category.code, materialAndBrand: category.materiaalEnMerk, onderdelen: copy(category.onderdelen) })),
@@ -38,12 +40,14 @@ export function defaultLists(): ListsData {
 export let LISTS: ListsData = defaultLists()
 export let CATEGORIES: CategoryData[] = []
 export let ACTIONS: string[] = []
+export let ROOF_TYPES: string[] = []
 export let MATERIAL_ITEMS: ListItem[] = []
 export let BRAND_ITEMS: ListItem[] = []
 
 // Makes the lists the active ones for every form and for the speech parser
 export function applyLists(lists: ListsData) {
   LISTS = lists
+  ROOF_TYPES = lists.roofTypes ?? defaultLists().roofTypes
   MATERIAL_ITEMS = lists.materials
   BRAND_ITEMS = lists.brands
   ACTIONS = lists.actions
@@ -193,10 +197,31 @@ export function fitMeasure(kind: Afmeting, m: Measure): { size: string; width: s
 
 export const measureText = (m: Measure) => (m.kind === 'lxb' ? `${dec(m.a)} × ${dec(m.b ?? '')} ${m.unit}` : `${dec(m.a)} ${m.unit}`)
 
+/** Frequently misheard words: "mud curling", "mat curling", "modcurling", "pimping", "pimpel" ... */
+export function normalizeSpoken(text: string): string {
+  return text
+    .replace(/(?<![\p{L}])(?:mud|mod|mat|mut|mad|mudde)\s*-?\s*(?:curl|kurl|kerl)\p{L}*/giu, 'mudcurling')
+    .replace(/(?<![\p{L}])pimp\p{L}{0,6}(?![\p{L}])/giu, 'pimpling')
+}
+
+/** "Dakvlak één", "dakvlak een", "Dakvlak 01" and "dakvlak 1" are the same roof section: compared on this form */
+export function sectionKey(name: string): string {
+  const stripped = name.toLowerCase().replace(/^\s*dakvlak\s*/u, '').trim()
+  const word = NUM_WORDS[stripped]
+  return (word ?? stripped).replace(/^0+(?=\d)/, '').replace(/\s+/g, ' ')
+}
+/** The existing roof section that is the same as `name`, else the name itself (trimmed) */
+export function canonicalSection(name: string, sections: string[] | null | undefined): string {
+  const trimmed = name.trim()
+  return sections?.find((item) => sectionKey(item) === sectionKey(trimmed) && sectionKey(trimmed) !== '') ?? trimmed
+}
+
 export function parseSpeech(text: string, sections: string[] | null = null): ParsedSpeech {
   const out: ParsedSpeech = { ...EMPTY_DRAFT, count: '', unknownType: '', recognized: [], named: false }
   const extraNotes: string[] = []
-  let rest = text.toLowerCase()
+  let rest = normalizeSpoken(text).toLowerCase()
+  // "dakvlak een/één/twee" is a number here, not the article
+  rest = rest.replace(new RegExp(`(?<![\\p{L}])dakvlak\\s+(${NUM_WORD_PATTERN})(?![\\p{L}])`, 'gu'), (_m, word: string) => `dakvlak ${NUM_WORDS[word]}`)
   rest = rest.replace(/maat\s+genoemd\s*:?/gu, ' ').replace(/water\s+blijft\s+(?:er\s+)?(?:plaatselijk\s+)?staan/gu, 'waterstand')
   rest = rest.replace(new RegExp(`(?<!\\p{L})(${NUM_WORD_PATTERN})\\s+komma\\s+(${NUM_WORD_PATTERN})(?!\\p{L})`, 'gu'), (_m, a: string, b: string) => `${NUM_WORDS[a]},${NUM_WORDS[b]}`)
   rest = rest.replace(new RegExp(`(?<!\\p{L})(${NUM_WORD_PATTERN})(?=\\s*(?:meter|vierkante|stuks?|keer|bij|by|x|centimeters?|cm)(?!\\p{L}))`, 'gu'), (w) => NUM_WORDS[w])
@@ -215,7 +240,7 @@ export function parseSpeech(text: string, sections: string[] | null = null): Par
   take(/dakvlak\s+(?!(?:is|heeft|van|en|met|bij|op|in|de|het|een|plat)(?!\p{L}))([\p{L}\d]+)/u, (m) => {
     const token = m[1]
     const name = `Dakvlak ${token.length === 1 && /\p{L}/u.test(token) ? token.toUpperCase() : token}`
-    out.roofSection = sections?.find((item) => item.toLowerCase() === name.toLowerCase()) ?? name
+    out.roofSection = canonicalSection(name, sections)
   })
 
   take(/(?:op\s+)?(?:een\s+)?combinatie[\s-]?dak/u, () => { extraNotes.push('Combinatiedak') })
@@ -505,7 +530,8 @@ function mergeIdentical(items: ParsedSpeech[]): ParsedSpeech[] {
 
 export type MultiParse = { items: ParsedSpeech[]; skipped: string[] }
 
-export function parseSpeechMulti(text: string, sections: string[] | null = null, ctx: SpeechContext = {}): MultiParse {
+export function parseSpeechMulti(rawText: string, sections: string[] | null = null, ctx: SpeechContext = {}): MultiParse {
+  const text = normalizeSpoken(rawText)
   const units: { text: string; parsed: ParsedSpeech }[] = []
   const skipped: string[] = []
   let prefix = ''
@@ -566,6 +592,27 @@ const NAME_PARTICLES = new Set(['van', 'der', 'den', 'ter', 'ten', 'aan', 'op', 
 const capitalize = (word: string) => (word ? word.charAt(0).toUpperCase() + word.slice(1) : word)
 
 /** "VVV E", "V V E", "vve", "v.v.e." -> "VvE" */
+const ROOF_MATCHERS: [RegExp, string][] = [
+  [/(?<![\p{L}])(?:bitumen|bitumineus|bitumineuze)(?![\p{L}])/u, 'Bitumen'],
+  [/(?<![\p{L}])epdm(?![\p{L}])/u, 'EPDM'],
+  [/(?<![\p{L}])pvc(?![\p{L}])/u, 'PVC'],
+  [/(?<![\p{L}])tpo(?![\p{L}])/u, 'TPO'],
+  [/(?<![\p{L}])(?:pannen|pannendak|dakpannen|schuin(?:e)?\s*dak)(?![\p{L}])/u, 'Pannendak'],
+  [/(?<![\p{L}])(?:leien|leidak|lei)(?![\p{L}])/u, 'Leien'],
+  [/(?<![\p{L}])(?:zink|zinken|zinkdak)(?![\p{L}])/u, 'Zink'],
+  [/(?<![\p{L}])(?:groen\s*dak|groendak|sedum|sedumdak|begroeid)(?![\p{L}])/u, 'Groendak'],
+]
+/** The first roof type named in the text that exists in the (managed) list; '' when none */
+export function pickRoofType(text: string): string {
+  const lower = text.toLowerCase()
+  const hits = ROOF_MATCHERS.map(([pattern, label]) => ({ label, index: lower.search(pattern) })).filter((hit) => hit.index >= 0).sort((a, b) => a.index - b.index)
+  for (const hit of hits) {
+    const option = ROOF_TYPES.find((item) => item.toLowerCase() === hit.label.toLowerCase())
+    if (option) return option
+  }
+  return ''
+}
+
 export const normalizeVve = (text: string) => text.replace(/(?<![\p{L}\d])v\s*\.?\s*v\s*\.?\s*(?:v\s*\.?\s*)?e(?:\.(?=\s))?(?![\p{L}\d])/giu, 'VvE')
 
 function titleName(text: string): string {
@@ -591,15 +638,24 @@ export function parseProjectSpeech(text: string): ProjectDraft {
     original = original.replace(phone[0], ' ').replace(/\s+/g, ' ')
   }
 
-  // RGS+ number: "RGS nummer 12345", "RGS+ 123-456": the digit groups after it (a group followed by a unit is the area)
-  const rgs = original.match(/(?<![\p{L}\d])rgs\s*\+?\s*-?\s*(?:nummer|nr\.?|referentie|code)?\s*(?:is\s+)?((?:[\p{L}]{0,3}\d[\p{L}\d.\/-]*)(?:\s+[\p{L}]{0,3}\d[\p{L}\d.\/-]*)*)/iu)
-  if (rgs) {
-    const groups = rgs[1].split(/\s+/)
-    const after = original.slice((rgs.index ?? 0) + rgs[0].length)
-    // The last group belongs to the area when a unit follows it ("400 vierkante meter")
-    if (groups.length > 1 && /^\s*(?:vierkante|m²|m2|m(?![\p{L}])|meter|cm|stuks?)/iu.test(`${groups[groups.length - 1]} ${after}`.slice(groups[groups.length - 1].length))) groups.pop()
-    out.rgsReference = groups.join('').replace(/[.,;]+$/, '').toUpperCase()
-    original = original.replace(rgs[0], ` ${rgs[1].slice(groups.join(' ').length)} `.trim() ? ' ' + rgs[1].split(/\s+/).slice(groups.length).join(' ') + ' ' : ' ').replace(/\s+/g, ' ')
+  // RGS+ objectnaam (free text, letters allowed): "RGS objectnaam Blok A", "RGS nummer 123456". Ends at a stop word or a comma.
+  const rgs = original.match(/(?<![\p{L}\d])rgs\s*\+?\s*-?\s*(?:objectnaam|object|nummer|nr\.?|referentie|code)?\s*(?:is\s+)?(?=\S)/iu)
+  if (rgs && rgs.index !== undefined) {
+    const tail = original.slice(rgs.index + rgs[0].length)
+    const stopper = /^(?:in|te|contact|contactpersoon|telefoon|adres|oppervlakte|daktype|klant|opdrachtgever|voor|plaats|notitie|notities)$/iu
+    const words = tail.split(' ')
+    const taken: string[] = []
+    for (let i = 0; i < words.length && taken.length < 8; i++) {
+      const word = words[i]
+      const clean = word.replace(/[.,;]+$/, '')
+      // a number followed by a unit is the area, not part of the name
+      if (/^\d+(?:[.,]\d+)?$/.test(clean) && /^(?:vierkante|m²|m2|m|meter|cm|stuks?)$/iu.test((words[i + 1] ?? '').replace(/[.,;]+$/, ''))) break
+      if (stopper.test(clean)) break
+      taken.push(clean)
+      if (/[.,;]$/.test(word)) break
+    }
+    out.rgsReference = taken.join(' ').trim()
+    original = `${original.slice(0, rgs.index)} ${words.slice(taken.length).join(' ')}`.replace(/\s+/g, ' ').trim()
   }
 
   // Address: the word before the house number that ends in a street suffix, plus number (and addition)
@@ -656,14 +712,8 @@ export function parseProjectSpeech(text: string): ProjectDraft {
     else for (const [key, place] of known) if (new RegExp(`(?<![\\p{L}])${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')}(?![\\p{L}])`, 'iu').test(original)) { out.city = place; break }
   }
 
-  // Roof type: also without the word "dak"
-  const t = original.toLowerCase()
-  const material = t.match(/bitumen|bitumineus|epdm|pvc/)
-  if (material) {
-    const label = material[0].startsWith('bitum') ? 'Bitumen' : material[0].toUpperCase()
-    out.roofType = /(?<![\p{L}])plat(?:te)?(?![\p{L}])/u.test(t) && label === 'Bitumen' ? 'Bitumen plat dak' : label
-  } else if (/(?<![\p{L}])pannen|schuin/u.test(t)) out.roofType = 'Schuin dak (pannen)'
-  else if (/(?<![\p{L}])plat(?:te)?(?![\p{L}])/u.test(t)) out.roofType = 'Plat dak'
+  // Roof type: one of the options in the list ("Daktype" is a choice list), also without the word "dak"
+  out.roofType = pickRoofType(original)
 
   // Area: not the house number (the address is cut out first)
   const areaText = `${before} ${after}`.toLowerCase().replace(/\s+/g, ' ')
@@ -740,7 +790,7 @@ export function withCodes(next: ListsData, prev?: ListsData | null): ListsData {
     })
     return { ...category, code, onderdelen }
   })
-  return { ...next, categories }
+  return { ...next, roofTypes: next.roofTypes ?? defaults.roofTypes, categories }
 }
 
 /** The fixed codes of a category / part / standard defect text (empty for own text). Uses the active lists. */

@@ -5,6 +5,10 @@
 -- RGS+ number: see baudex-v2.sql
 alter table public.projects add column if not exists rgs_referentie text not null default '';
 
+-- Soft delete: see baudex-v3.sql
+alter table public.projects add column if not exists deleted_at timestamptz;
+alter table public.defects add column if not exists deleted_at timestamptz;
+
 -- Inspector = name and e-mail of the signed-in user who created the project
 alter table public.projects add column if not exists inspector_name  text not null default '';
 alter table public.projects add column if not exists inspector_email text not null default '';
@@ -37,6 +41,7 @@ left join (
          count(*) filter (where status = 'Gecontroleerd')   as checked_count,
          min(created_at)                                    as first_defect_at
   from public.defects
+  where deleted_at is null
   group by project_id
 ) d on d.project_id = p.id
 left join (

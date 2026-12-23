@@ -61,7 +61,7 @@ function queueError(): string {
 
 function describeOp(op: Op): { table: string; id: string; label: string } {
   if (op.kind === 'photo') return { table: 'photo', id: op.path, label: 'Foto' }
-  if (op.kind === 'delete') return { table: op.table, id: op.id, label: `Verwijderen (${op.table})` }
+  if (op.kind === 'delete' || op.kind === 'softdelete') return { table: op.table, id: op.id, label: `Verwijderen (${op.table})` }
   const row = op.rows[0] ?? {}
   const id = String(row.id ?? '')
   const names: Record<string, string> = {
@@ -83,7 +83,7 @@ function refreshStatus() {
 export function isUnsynced(table: Table, id: string): boolean {
   return queue.some((op) => {
     if (op.kind === 'photo') return false
-    if (op.kind === 'delete') return op.table === table && op.id === id
+    if (op.kind === 'delete' || op.kind === 'softdelete') return op.table === table && op.id === id
     if (op.table === table) return op.rows.some((row) => row.id === id)
     return table === 'projects' && op.table === 'roof_sections' && op.rows.some((row) => row.project_id === id)
   })
@@ -140,6 +140,8 @@ const saveCache = () => writeJson(CACHE_KEY, cache)
 type OpBody =
   | { kind: 'upsert'; table: string; rows: Record<string, unknown>[] }
   | { kind: 'delete'; table: string; id: string }
+  /** Marks the row as deleted (deleted_at) instead of removing it, so Baudex can see that it is gone */
+  | { kind: 'softdelete'; table: string; id: string; at: string }
   | { kind: 'photo'; path: string; dataUrl: string }
 type Op = OpBody & { error?: string; attempts?: number; rescue?: boolean }
 const queue: Op[] = readJson<Op[]>(QUEUE_KEY, [])
@@ -197,7 +199,7 @@ const projectRow = (p: Project): Row => ({
 const sectionRow = (projectId: string, section: RoofSection, position: number): Row => ({ id: section.id, project_id: projectId, name: section.name, position })
 
 function rowToProject(row: Row): Project {
-  const sections = ([...(row.roof_sections ?? [])] as Row[]).sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+  const sections = ([...(row.roof_sections ?? [])] as Row[]).filter((section) => !section.deleted_at).sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
   return {
     id: row.id, name: row.name, client: row.client ?? '', address: row.address ?? '', city: row.city ?? '', contact: row.contact ?? '', phone: row.phone ?? '',
     roofType: row.roof_type ?? '', area: row.area == null ? null : Number(row.area), rgsReference: row.rgs_referentie ?? '', notes: row.notes ?? '', completed: Boolean(row.completed), inspectorName: row.inspector_name ?? '', inspectorEmail: row.inspector_email ?? '', createdAt: row.created_at,
@@ -241,6 +243,9 @@ async function run(op: Op) {
     if (error) throw error
   } else if (op.kind === 'upsert') {
     const { error } = await supabase.from(op.table).upsert(op.rows, { onConflict: 'id' })
+    if (error) throw error
+  } else if (op.kind === 'softdelete') {
+    const { error } = await supabase.from(op.table).update({ deleted_at: op.at }).eq('id', op.id)
     if (error) throw error
   } else {
     const { error } = await supabase.from(op.table).delete().eq('id', op.id)
@@ -358,7 +363,7 @@ const pendingUpserts = (table: SyncTable) => new Set(queue.flatMap((op) => {
   if (op.table === table) return op.rows.map((row) => String(row.id))
   return table === 'projects' && op.table === 'roof_sections' ? op.rows.map((row) => String(row.project_id)) : []
 }))
-const pendingDeletes = (table: SyncTable) => new Set(queue.flatMap((op) => (op.kind === 'delete' && op.table === table ? [op.id] : [])))
+const pendingDeletes = (table: SyncTable) => new Set(queue.flatMap((op) => ((op.kind === 'delete' || op.kind === 'softdelete') && op.table === table ? [op.id] : [])))
 
 /** A local row that the server does not have: sent again (never lost). Photos of defects go along. */
 function rescueRow(table: SyncTable, item: Project | Defect | Appointment) {
@@ -438,7 +443,7 @@ async function read<T>(table: Table, fetchRows: () => PromiseLike<{ data: T | nu
 export async function listProjects(): Promise<Project[]> {
   return (await read(
     'projects',
-    () => supabase!.from('projects').select('*, roof_sections(*)').order('created_at', { ascending: false }),
+    () => supabase!.from('projects').select('*, roof_sections(*)').is('deleted_at', null).order('created_at', { ascending: false }),
     (data: Row[]) => { cache.projects = data.map(rowToProject) },
     () => cache.projects,
   )) as Project[]
@@ -450,7 +455,7 @@ export async function getProject(id: string): Promise<Project | undefined> {
 export async function listDefects(): Promise<Defect[]> {
   return (await read(
     'defects',
-    () => supabase!.from('defects').select('*').order('created_at', { ascending: false }),
+    () => supabase!.from('defects').select('*').is('deleted_at', null).order('created_at', { ascending: false }),
     (data: Row[]) => { cache.defects = data.map(rowToDefect) },
     () => cache.defects,
   )) as Defect[]
@@ -499,16 +504,25 @@ export async function saveProject(project: Project): Promise<void> {
   enqueue({ kind: 'upsert', table: 'projects', rows: [projectRow(project)] })
   if (project.roofSections.length) enqueue({ kind: 'upsert', table: 'roof_sections', rows: project.roofSections.map((section, index) => sectionRow(project.id, section, index)) })
   for (const gone of (previous?.roofSections ?? []).filter((old) => !project.roofSections.some((section) => section.id === old.id))) {
-    enqueue({ kind: 'delete', table: 'roof_sections', id: gone.id })
+    enqueue({ kind: 'softdelete', table: 'roof_sections', id: gone.id, at: new Date().toISOString() })
   }
   saveCache()
 }
 
 export async function deleteProject(id: string): Promise<void> {
+  const previous = cache.projects.find((project) => project.id === id)
+  const removedDefects = cache.defects.filter((defect) => defect.projectId === id)
   cache.projects = cache.projects.filter((project) => project.id !== id)
   cache.defects = cache.defects.filter((defect) => defect.projectId !== id)
+  const removedAppointments = cache.appointments.filter((appointment) => appointment.projectId === id)
   cache.appointments = cache.appointments.filter((appointment) => appointment.projectId !== id)
-  enqueue({ kind: 'delete', table: 'projects', id })
+  // Appointments are not reported to Baudex: they are really removed (the project is only soft-deleted, so no cascade)
+  for (const appointment of removedAppointments) enqueue({ kind: 'delete', table: 'appointments', id: appointment.id })
+  // Soft delete: the project, its roof sections and its defects get deleted_at (the app hides them, the API reports them)
+  const at = new Date().toISOString()
+  for (const section of previous?.roofSections ?? []) enqueue({ kind: 'softdelete', table: 'roof_sections', id: section.id, at })
+  for (const defect of removedDefects) enqueue({ kind: 'softdelete', table: 'defects', id: defect.id, at })
+  enqueue({ kind: 'softdelete', table: 'projects', id, at })
   saveCache()
 }
 
@@ -528,7 +542,7 @@ export async function saveDefect(defect: Defect): Promise<void> {
 
 export async function deleteDefect(id: string): Promise<void> {
   cache.defects = cache.defects.filter((defect) => defect.id !== id)
-  enqueue({ kind: 'delete', table: 'defects', id })
+  enqueue({ kind: 'softdelete', table: 'defects', id, at: new Date().toISOString() })
   saveCache()
 }
 
@@ -570,6 +584,7 @@ export function mergeLists(server: ListsData, local: ListsData): ListsData {
   })
   return {
     actions: unionText(server.actions, local.actions),
+    roofTypes: unionText(server.roofTypes ?? [], local.roofTypes ?? []),
     materials: unionItems(server.materials, local.materials),
     brands: unionItems(server.brands, local.brands),
     categories: [...categories, ...local.categories.filter((item) => !server.categories.some((category) => category.name === item.name))],

@@ -2232,3 +2232,5 @@ a:hover { color: var(--accent); }
   .sync-banner { top: calc(66px + env(safe-area-inset-top)); }
   .tabbar { padding-bottom: env(safe-area-inset-bottom); }
 }
+
+.filter-chips { display: flex; gap: 8px; margin: 0 0 12px; flex-wrap: wrap; }
