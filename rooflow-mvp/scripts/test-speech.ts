@@ -147,6 +147,23 @@ const cases: Case[] = [
     ],
   },
   {
+    name: 'iPhone-transcriptie C (munt keuring, pippeling, geen "repareren" bij het eerste gebrek): 10 gebreken',
+    text: 'Dakvlak één Het Dak vertoont munt keuring over ongeveer vijf vierkante meter Daarnaast is er pippeling zichtbaar bij de dakrand ongeveer twee vierkante meter behandelen drie tegels liggen los bij de opstand vervangen De Krant is over 6 m beschadigd repareren twee lichtkoepels vertonen scheurvorming vervangen er is plooivorming in de dakbedekking over 4 m repareren de hemelwater afvoer is vervuil reinigen bij de ontluchting is het kitwerk vergaan repareren verder is er vervuiling op het hele dakvlak ongeveer 20 vierkante meter reinigen tot slot ligt er vier tegels los bij de ingang vervangen',
+    sections: ['Dakvlak 1', 'Dakvlak 2'],
+    items: [
+      { component: 'Mudcurling', roofSection: 'Dakvlak 1', size: '5', unit: 'm²' },
+      { component: 'Pimpling', roofSection: 'Dakvlak 1', size: '2', unit: 'm²', action: 'Behandelen' },
+      { component: 'Tegels', roofSection: 'Dakvlak 1', count: '3', action: 'Vervangen' },
+      { category: 'Dakranden / opgaand werk', component: 'Randafwerkingsprofielen', roofSection: 'Dakvlak 1', size: '6', unit: 'm¹', action: 'Repareren' },
+      { component: 'Lichtkoepels', roofSection: 'Dakvlak 1', count: '2', action: 'Vervangen' },
+      { component: 'Plooivorming', roofSection: 'Dakvlak 1', size: '4', unit: 'm¹', action: 'Repareren' },
+      { component: 'Hemelwaterafvoeren', roofSection: 'Dakvlak 1', action: 'Reinigen' },
+      { component: 'Vloeibare afdichting / kitwerk', roofSection: 'Dakvlak 1', action: 'Repareren' },
+      { component: 'Vervuiling', roofSection: 'Dakvlak 1', size: '20', unit: 'm²', action: 'Reinigen' },
+      { component: 'Tegels', roofSection: 'Dakvlak 1', count: '4', action: 'Vervangen' },
+    ],
+  },
+  {
     name: 'Android: "klant" is geen dakrand zonder maat of gebrek',
     text: 'De klant is tevreden en wil een offerte',
     items: [{ component: '' }],

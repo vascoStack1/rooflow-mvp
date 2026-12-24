@@ -205,7 +205,7 @@ export const measureText = (m: Measure) => (m.kind === 'lxb' ? `${dec(m.a)} × $
 
 // Words in many defect texts that say nothing about WHICH defect it is: "liggen" alone is not "liggen los"
 const GENERIC_DEFECT_STEMS = new Set(['ligg', 'staan', 'zijn', 'aanwezig', 'zit', 'zitt', 'vertoon', 'geconstateerd', 'constateer', 'plaatselijk', 'duidelijk', 'zichtbaar'])
-const LEFTOVER_NOISE = new Set(['dakvlak', 'liggen', 'ligt', 'zit', 'zitten', 'zijn', 'losse', 'lossen', 'los'])
+const LEFTOVER_NOISE = new Set(['dakvlak', 'dak', 'liggen', 'ligt', 'zit', 'zitten', 'zijn', 'losse', 'lossen', 'los'])
 const NOUN_FORM = /(?:ing|ingen|vorming|vormingen)$/u
 /**
  * Does a spoken word name this component? Stems that are really defect words (vervuil, plooi, scheur) only count in their noun
@@ -560,6 +560,7 @@ function splitAtComponents(clause: string): string[] {
 }
 
 const ACTION_WORD = /^(?:repar\p{L}*|gerepareerd|vervang\p{L}*|vervangen|reinig\p{L}*|rein|gereinigd|behandel\p{L}*|controleer\p{L}*|herstel\p{L}*|ontstop\p{L}*|schoonmaak\p{L}*)$/u
+const CONNECTORS = new Set(['daarnaast', 'verder', 'vervolgens', 'bovendien', 'tevens', 'ook', 'daarna', 'tenslotte', 'eveneens'])
 const ACTION_TAIL = new Set(['worden', 'wordt', 'moeten', 'moet', 'te', 'zullen', 'zal', 'dient', 'dienen'])
 
 /**
@@ -573,6 +574,14 @@ function splitAtActions(sentence: string): string[] {
   let from = 0
   let actions = 0
   for (let i = 0; i < words.length; i++) {
+    // The speaker forgot an action: a connector ("daarnaast", "verder", "tot slot") also starts the next defect
+    const word = words[i].toLowerCase().replace(/[.,;:!?]+$/, '')
+    const connector = CONNECTORS.has(word) || (word === 'tot' && (words[i + 1] ?? '').toLowerCase() === 'slot')
+    if (connector && i > from && i > 0 && !ACTION_WORD.test((words[i - 1] ?? '').toLowerCase())) {
+      const before = words.slice(from, i).join(' ')
+      // only when there is something in front that is not itself already finished by an action
+      if (before.trim()) { pieces.push(before); from = i; actions += 0.5 }
+    }
     if (!ACTION_WORD.test(words[i].toLowerCase().replace(/[.,;:!?]+$/, ''))) continue
     let end = i + 1
     while (end < words.length && ACTION_TAIL.has(words[end].toLowerCase())) end++
@@ -920,7 +929,7 @@ export function phoneticKey(word: string): string {
     .replace(/sch/g, 'sg').replace(/ij/g, 'ei').replace(/y/g, 'i').replace(/ou/g, 'au').replace(/eu/g, 'u')
     .replace(/ch/g, 'g').replace(/ng/g, 'nk').replace(/ck/g, 'k').replace(/qu/g, 'kw').replace(/ph/g, 'f')
     .replace(/c(?=[ei])/g, 's').replace(/c/g, 'k').replace(/v/g, 'f').replace(/z/g, 's').replace(/dt/g, 't')
-  s = s.replace(/(.)\1+/g, '$1').replace(/d$/, 't').replace(/n$/, '')
+  s = s.replace(/(.)\1+/g, '$1').replace(/d(?![aeiou])/g, 't').replace(/n$/, '')
   return s
 }
 
