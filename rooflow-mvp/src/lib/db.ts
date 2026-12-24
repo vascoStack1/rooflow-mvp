@@ -218,7 +218,7 @@ const rowToDefect = (row: Row): Defect => ({
   id: row.id, projectId: row.project_id, projectName: row.project_name ?? '', location: row.location ?? { projectName: '', client: '', address: '', city: '' },
   roofSection: row.roof_section_name ?? '', category: row.category ?? '', component: row.component ?? '', defect: row.defect ?? '', action: row.action ?? '',
   size: Number(row.size ?? 0), width: row.width == null ? undefined : Number(row.width), unit: row.unit ?? '', material: row.material ?? '', brand: row.brand ?? '',
-  tags: row.tags ?? [], count: row.count ?? null, categoryCode: row.category_code ?? '', componentCode: row.component_code ?? '', defectCode: row.defect_code ?? '', note: row.note ?? '', status: row.status, photoPath: row.photo_path ?? undefined, source: row.source, suggestedType: row.suggested_type || undefined, createdAt: row.created_at,
+  createdBy: row.created_by ?? undefined, tags: row.tags ?? [], count: row.count ?? null, categoryCode: row.category_code ?? '', componentCode: row.component_code ?? '', defectCode: row.defect_code ?? '', note: row.note ?? '', status: row.status, photoPath: row.photo_path ?? undefined, source: row.source, suggestedType: row.suggested_type || undefined, createdAt: row.created_at,
 })
 
 const appointmentRow = (a: Appointment): Row => ({ id: a.id, project_id: a.projectId, date: a.date, time: a.time })

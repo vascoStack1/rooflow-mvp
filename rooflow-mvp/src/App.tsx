@@ -20,6 +20,7 @@ type Screen =
   | 'start-pick'
   | 'd-inspection'
   | 'd-defect'
+  | 'defect-edit'
   | 'd-office'
   | 'e-record'
   | 'e-loading'
@@ -194,6 +195,8 @@ type Defect = {
   location: LocationFields
   roofSection: string
   category: string
+  /** Who registered it (user id): a roofer may delete his own defects */
+  createdBy?: string
   /** Fixed Baudex codes (BAL, BAL-TEG, BAL-TEG-01), stored with the defect; empty for own text */
   categoryCode?: string
   componentCode?: string
@@ -1039,7 +1042,7 @@ function CountField({ draft, onChange }: Omit<PickProps, 'ctx'>) {
   )
 }
 
-function DraftFields({ draft, onChange, ctx, mark = false }: PickProps & { mark?: boolean }) {
+function DraftFields({ draft, onChange, ctx, mark = false, hidePhoto = false }: PickProps & { mark?: boolean; hidePhoto?: boolean }) {
   return (
     <MissingContext.Provider value={mark ? missingKeys(draft) : []}>
       <SectionPick draft={draft} onChange={onChange} ctx={ctx} />
@@ -1054,7 +1057,7 @@ function DraftFields({ draft, onChange, ctx, mark = false }: PickProps & { mark?
         <label className="choice-title" htmlFor="draft-note">Opmerking</label>
         <textarea id="draft-note" className="transcript-edit" rows={3} value={draft.note} onChange={(event) => onChange({ ...draft, note: event.target.value })} placeholder="Wat niet in een vast veld past" />
       </div>
-      <PhotoField ctx={ctx} />
+      {!hidePhoto && <PhotoField ctx={ctx} />}
     </MissingContext.Provider>
   )
 }
@@ -1349,6 +1352,7 @@ function ProjectDetail({
   onSections,
   onPlan,
   onStart,
+  onOpenDefect,
 }: {
   project: Project
   defects: Defect[]
@@ -1358,6 +1362,7 @@ function ProjectDetail({
   onSections: (id: string, sections: RoofSection[]) => void
   onPlan: () => void
   onStart: () => void
+  onOpenDefect: (defect: Defect) => void
 }) {
   const [form, setForm] = useState<ProjectDraft>(() => toProjectDraft(project))
   const [sections, setSections] = useState<RoofSection[]>(project.roofSections)
@@ -1392,11 +1397,12 @@ function ProjectDetail({
           <div className="defect-group" key={group.key}>
             <div className="defect-group-head">{group.section} <small>({group.items.length})</small></div>
             {group.items.map((defect) => (
-              <div className="project-defect" key={defect.id}>
+              <button type="button" className="project-defect" key={defect.id} onClick={() => onOpenDefect(defect)} aria-label={`Open gebrek: ${defectTitle(defect)}`}>
                 <strong>{defectTitle(defect)}</strong>
                 <span>{defectSummary(defect)}</span>
                 <b>{defect.status}</b>
-              </div>
+                <Icon name="chevron" size={16} />
+              </button>
             ))}
           </div>
         ))}
@@ -1817,6 +1823,8 @@ function App() {
   const [syncing, setSyncing] = useState(false)
   const [projectFilter, setProjectFilter] = useState<'all' | 'open'>('all')
   const [tried, setTried] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editBase, setEditBase] = useState('')
   const lastProjects = useRef<Project[] | null>(null)
   const lastDefects = useRef<Defect[] | null>(null)
   const wasOffline = useRef(false)
@@ -2101,6 +2109,7 @@ function App() {
   const dirty =
     (['d-defect', 'e-check', 'f-confirm'].includes(screen) && (draftDirty || batch.length > 0)) ||
     (['project-new', 'project-check'].includes(screen) && projectDirty) ||
+    (screen === 'defect-edit' && Boolean(editingId) && JSON.stringify(draft) !== editBase) ||
     (screen === 'f-camera' && Boolean(previewUrl || draftPhoto)) ||
     (['e-record', 'e-transcript'].includes(screen) && transcript.trim() !== '')
   const confirmDiscard = () => !dirty || window.confirm('Wijzigingen weggooien?')
@@ -2675,6 +2684,7 @@ function App() {
     const draftKind = noMeasure ? 'geen' : draft.component ? afmetingOf(draft.category, draft.component) : 'oppervlakte'
     return {
       id: newId(),
+      createdBy: session?.id,
       projectId: activeInspection?.id ?? null,
       projectName: activeInspection?.name ?? (looseLocation.projectName || 'Geen project'),
       location,
@@ -2716,6 +2726,78 @@ function App() {
     resetDraft()
     navigate('d-office')
     showToast(`${created.length} gebreken opgeslagen`)
+  }
+
+  // ---- Open, change and delete a saved defect (project screen and defect list) ----
+  const editing = editingId ? defects.find((item) => item.id === editingId) : undefined
+  const editProject = editing ? projects.find((item) => item.id === editing.projectId) : undefined
+  const editSections = editProject ? editProject.roofSections.map((section) => section.name) : null
+  const defectToDraft = (defect: Defect): Draft => ({
+    category: defect.category,
+    roofSection: defect.roofSection,
+    component: defect.component,
+    defect: defect.defect,
+    action: defect.action,
+    size: defect.size > 0 ? fmtNum(defect.size) : '',
+    width: defect.width != null && defect.width > 0 ? fmtNum(defect.width) : '',
+    unit: defect.unit,
+    material: defect.material,
+    brand: defect.brand,
+    tags: [...(defect.tags ?? [])],
+    count: defect.count ? String(defect.count) : '',
+    note: defect.note,
+    suggestedType: defect.suggestedType ?? '',
+  })
+  // Office may delete everything; a roofer only his own defects and the ones that are not final yet
+  const canDeleteDefect = (defect: Defect) => isOffice || defect.status !== 'Definitief' || (Boolean(defect.createdBy) && defect.createdBy === session?.id)
+  const openDefect = (defect: Defect) => {
+    const next = defectToDraft(defect)
+    setEditingId(defect.id)
+    setDraft(next)
+    setEditBase(JSON.stringify(next))
+    setTried(false)
+    navigate('defect-edit')
+  }
+  // Back to the screen before without the "discard changes?" question (the changes were just saved or the defect is gone)
+  const leaveEdit = () => {
+    setEditBase(JSON.stringify(draft))
+    setEditingId(null)
+    const previous = history[history.length - 1] ?? 'home'
+    setHistory(history.slice(0, -1))
+    setScreen(previous)
+  }
+  const saveEdit = () => {
+    if (!editing || missingKeys(draft).length) return
+    const built = buildDefect(draft, editing.source, null)
+    const updated: Defect = {
+      ...editing,
+      ...built,
+      id: editing.id,
+      createdAt: editing.createdAt,
+      createdBy: editing.createdBy,
+      projectId: editing.projectId,
+      projectName: editing.projectName,
+      location: editing.location,
+      status: editing.status,
+      source: editing.source,
+      photo: editing.photo,
+      photoPath: editing.photoPath,
+      roofSection: canonicalSection(draft.roofSection, editSections),
+    }
+    if (editProject && !editProject.roofSections.some((section) => section.name === updated.roofSection)) {
+      updateSections(editProject.id, [...editProject.roofSections, { id: newId(), name: updated.roofSection }])
+    }
+    setDefects((current) => current.map((item) => (item.id === editing.id ? updated : item)))
+    showToast('Gebrek gewijzigd')
+    leaveEdit()
+  }
+  const deleteEditing = () => {
+    if (!editing || !canDeleteDefect(editing)) return
+    if (!window.confirm(`Gebrek verwijderen?\n\n${defectTitle(editing)}${editing.defect && editing.component ? ` – ${editing.defect}` : ''}\n\nDit kan niet ongedaan worden gemaakt.`)) return
+    // Soft delete: the row gets deleted_at (db.deleteDefect), the app hides it and the inspection's bijgewerkt_op moves along
+    setDefects((current) => current.filter((item) => item.id !== editing.id))
+    showToast('Gebrek verwijderd')
+    leaveEdit()
   }
 
   const saveDefect = (source: Defect['source']) => {
@@ -2771,6 +2853,7 @@ function App() {
     'planning-method': 'Start inspectie',
     'd-inspection': 'Vaste velden',
     'd-defect': 'Nieuw gebrek',
+    'defect-edit': 'Gebrek bewerken',
     'd-office': 'Kantoorweergave',
     'e-record': 'Spraakopname',
     'e-loading': 'Spraakopname',
@@ -2901,6 +2984,7 @@ function App() {
           onSections={updateSections}
           onPlan={() => setEditor({ projectId: selectedProject.id, date: toISODate(new Date()), time: '09:00' })}
           onStart={() => beginInspection(selectedProject)}
+          onOpenDefect={openDefect}
         />
       </div>
     ) : (
@@ -3052,7 +3136,7 @@ function App() {
           <div className="defect-group" key={group.key}>
             <div className="defect-group-head">{group.section} <small>({group.items.length})</small></div>
             {group.items.map((defect, index) => (
-              <div className="defect-row" key={defect.id}>
+              <div className="defect-row clickable" key={defect.id} role="button" tabIndex={0} onClick={() => openDefect(defect)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') openDefect(defect) }}>
                 <div className="defect-number">{String(group.items.length - index).padStart(2, '0')}</div>
                 <div><strong>{defectTitle(defect)}</strong><span>{defectSummary(defect)}</span></div>
                 <span className="severity low">{defect.status}</span>
@@ -3076,6 +3160,22 @@ function App() {
         <DraftFields draft={draft} onChange={setDraft} ctx={fieldCtx} mark={tried} />
         <SaveButton missing={missingKeys(draft).length} label="Opslaan" onSave={() => saveDefect('vast')} onBlocked={() => setTried(true)} />
       </div>
+    )
+  } else if (screen === 'defect-edit') {
+    content = editing ? (
+      <div className="screen-content">
+        <SectionTitle eyebrow={`${editing.projectName} · ${editing.status}`} title="Gebrek bewerken" intro={`Geregistreerd op ${new Date(editing.createdAt).toLocaleDateString('nl-NL')}. Wijzig de velden en sla op.`} />
+        {(editing.photo || editing.photoPath) && <div className="edit-photo"><PhotoThumb defect={editing} /></div>}
+        <DraftFields draft={draft} onChange={setDraft} ctx={{ ...fieldCtx, sections: editSections }} mark hidePhoto />
+        <SaveButton missing={missingKeys(draft).length} label="Opslaan" onSave={saveEdit} />
+        {canDeleteDefect(editing) ? (
+          <button type="button" className="action-button secondary danger" onClick={deleteEditing}>Verwijderen</button>
+        ) : (
+          <div className="field-note">Dit gebrek is definitief en door een ander geregistreerd: alleen kantoor kan het verwijderen.</div>
+        )}
+      </div>
+    ) : (
+      <div className="screen-content"><div className="office-empty">Gebrek niet gevonden (misschien is het verwijderd).</div></div>
     )
   } else if (screen === 'd-office') {
     const total = defects.length
