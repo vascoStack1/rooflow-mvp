@@ -642,6 +642,30 @@ export function pushDefects(previous: Defect[], next: Defect[]) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Speech log: raw transcript + device + result, so the office can see what each phone makes of the speech
+// ---------------------------------------------------------------------------------------------
+
+export async function logSpeech(entry: { mode: 'defect' | 'project'; raw: string; alternatives: string[][]; count: number; result: unknown; email: string }): Promise<void> {
+  if (!supabase || !entry.raw.trim()) return
+  try {
+    // Fire and forget: a failing log must never get in the way of the inspector (no queue, no error bar)
+    const { error } = await supabase.from('speech_logs').insert({
+      mode: entry.mode,
+      source: entry.alternatives.length ? 'microfoon' : 'getypt',
+      raw_transcript: entry.raw,
+      alternatives: entry.alternatives,
+      result_count: entry.count,
+      result: entry.result,
+      user_agent: typeof navigator === 'undefined' ? '' : navigator.userAgent,
+      user_email: entry.email,
+    })
+    if (error) console.warn('speech_logs', error.message)
+  } catch (error) {
+    console.warn('speech_logs', error)
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
 // Photos
 // ---------------------------------------------------------------------------------------------
 

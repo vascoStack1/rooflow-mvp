@@ -4,7 +4,7 @@ import { supabase, supabaseConfigured } from './lib/supabase'
 import gebrekenData from './data/gebreken.json'
 import * as db from './lib/db'
 import { compactText, type ListItem } from './lib/recognize'
-import { canonicalSection, ROOF_TYPES, codesFor, withCodes, EMPTY_PROJECT_DRAFT, parseProjectSpeech, type ProjectDraft, parseSpeechMulti, NUM_WORDS, NUM_WORD_PATTERN, type Recognition, ACTIONS, CATEGORIES, EMPTY_DRAFT, LISTS, MATERIAL_ITEMS, BRAND_ITEMS, DEFAULT_CATEGORY, applyLists, afmetingOf, isCountable, categoryOf, componentOf, defaultLists, fmtNum, parseSpeech, unitForKind, type Afmeting, type CategoryData, type ComponentData, type Draft, type ListCategory, type ListsData, type ParsedSpeech } from './lib/speech'
+import { mergeTranscript, termScore, canonicalSection, ROOF_TYPES, codesFor, withCodes, EMPTY_PROJECT_DRAFT, parseProjectSpeech, type ProjectDraft, parseSpeechMulti, NUM_WORDS, NUM_WORD_PATTERN, type Recognition, ACTIONS, CATEGORIES, EMPTY_DRAFT, LISTS, MATERIAL_ITEMS, BRAND_ITEMS, DEFAULT_CATEGORY, applyLists, afmetingOf, isCountable, categoryOf, componentOf, defaultLists, fmtNum, parseSpeech, unitForKind, type Afmeting, type CategoryData, type ComponentData, type Draft, type ListCategory, type ListsData, type ParsedSpeech } from './lib/speech'
 import { addDays, deleteAppointment, getAppointments, isoWeekNumber, parseISODate, saveAppointment, startOfWeek, toISODate, type Appointment } from './agendaService'
 
 type Screen =
@@ -2441,7 +2441,15 @@ function App() {
     [],
   )
 
-  const joinText = (a: string, b: string) => [a.trim(), b.trim()].filter(Boolean).join(' ')
+  // Glues dictation together without repeated words (Chrome on Android repeats final results and the end of a restarted session)
+  const joinText = (a: string, b: string) => mergeTranscript(a, b)
+  // Raw alternatives of the recognizer (for the speech log); filled while recording
+  const altLogRef = useRef<string[][]>([])
+  const lastAltRef = useRef<string[][]>([])
+  const flushAlternatives = () => {
+    if (lastAltRef.current.length) altLogRef.current = [...altLogRef.current, ...lastAltRef.current].slice(-80)
+    lastAltRef.current = []
+  }
 
   const stopTimer = () => {
     if (timerRef.current) window.clearInterval(timerRef.current)
@@ -2488,7 +2496,8 @@ function App() {
     // iOS Safari does not keep a continuous session open: one phrase per session, restarted in onend
     rec.continuous = !IS_IOS
     rec.interimResults = true
-    rec.maxAlternatives = 1
+    // The recognizer's 5 best readings of each phrase: we take the one with the most terms from our lists
+    rec.maxAlternatives = 5
     rec.onaudiostart = () => clearStartWatch()
     rec.onstart = () => {
       clearStartWatch()
@@ -2500,7 +2509,15 @@ function App() {
       failedStartsRef.current = 0
       networkErrorsRef.current = 0
       let text = ''
-      for (let i = 0; i < e.results.length; i++) text += e.results[i][0].transcript + ' '
+      const seen: string[][] = []
+      for (let i = 0; i < e.results.length; i++) {
+        const alternatives: string[] = []
+        for (let j = 0; j < e.results[i].length; j++) alternatives.push(String(e.results[i][j].transcript))
+        seen.push(alternatives)
+        const best = alternatives.reduce((top, candidate, index) => (index === 0 || termScore(candidate) > termScore(top) ? candidate : top), alternatives[0] ?? '')
+        text = mergeTranscript(text, best)
+      }
+      lastAltRef.current = seen
       sessionRef.current = text.trim()
       setTranscript(joinText(committedRef.current, sessionRef.current))
     }
@@ -2514,6 +2531,7 @@ function App() {
     rec.onend = () => {
       if (!isRecordingRef.current) return
       // Keep what was said and restart.
+      flushAlternatives()
       committedRef.current = joinText(committedRef.current, sessionRef.current)
       sessionRef.current = ''
       setListening(false)
@@ -2565,6 +2583,7 @@ function App() {
       return
     }
     if (isRecordingRef.current) {
+      flushAlternatives()
       const text = joinText(committedRef.current, sessionRef.current)
       isRecordingRef.current = false
       clearStartWatch()
@@ -2586,6 +2605,8 @@ function App() {
     db.clearError()
     committedRef.current = transcript.trim()
     sessionRef.current = ''
+    altLogRef.current = []
+    lastAltRef.current = []
     failedStartsRef.current = 0
     networkErrorsRef.current = 0
     sessionStartedAtRef.current = 0
@@ -3224,10 +3245,14 @@ function App() {
         <div className="button-stack">
           <Button disabled={!transcript.trim()} onClick={() => {
             if (voiceMode === 'project') {
-              setProjectDraft(parseProjectSpeech(transcript))
+              const parsedProject = parseProjectSpeech(transcript)
+              void db.logSpeech({ mode: 'project', raw: transcript, alternatives: altLogRef.current, count: 1, email: session?.email ?? '', result: [parsedProject] })
+              setProjectDraft(parsedProject)
               navigate('project-check')
             } else {
               const multi = parseSpeechMulti(transcript, sectionNames, speechContext)
+              // What did this device make of it? (office reads the log; see supabase/speech-logs.sql)
+              void db.logSpeech({ mode: 'defect', raw: transcript, alternatives: altLogRef.current, count: multi.items.length, email: session?.email ?? '', result: multi.items.map((item) => ({ onderdeel: item.component, gebrek: item.defect || item.unknownType, actie: item.action, aantal: item.count, maat: item.size ? `${item.size}${item.width ? ` x ${item.width}` : ''} ${item.unit}` : '', dakvlak: item.roofSection })) })
               const toDraft = (parsed: ParsedSpeech): BatchItem => {
                 const { unknownType: unknown, recognized: spokenNames, named: _named, ...fields } = parsed
                 return { id: newId(), unknownType: unknown, recognized: spokenNames, draft: { ...fields, roofSection: fields.roofSection || defaultSection() } }

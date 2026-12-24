@@ -1,7 +1,7 @@
 // Run with: npm run test:speech
 // Checks that one recording with several defects is split per sentence, that location sentences stay out of the
 // note, that synonyms and managed properties are recognized (default lists from src/data/gebreken.json).
-import { applyLists, canonicalSection, codesFor, defaultLists, withCodes, parseProjectSpeech, parseSpeechMulti, type ProjectDraft, type SpeechContext } from '../src/lib/speech.ts'
+import { applyLists, cleanSpoken, mergeTranscript, phoneticKey, repairSpoken, termScore, canonicalSection, codesFor, defaultLists, withCodes, parseProjectSpeech, parseSpeechMulti, type ProjectDraft, type SpeechContext } from '../src/lib/speech.ts'
 
 const lists = defaultLists()
 // A property that was added later in "Lijsten beheren"
@@ -128,6 +128,38 @@ const cases: Case[] = [
       { component: 'Vervuiling', roofSection: 'Dakvlak 1', size: '20', unit: 'm²', action: 'Reinigen', noteNot: ['dakvlak', '20'] },
       { component: 'Tegels', roofSection: 'Dakvlak 1', count: '4', action: 'Vervangen' },
     ],
+  },
+  {
+    name: 'iPhone-transcriptie B (pimp Inc., Klant, Rein): 10 gebreken op Dakvlak 1',
+    text: 'Dakvlak één het bitumen dak vertoont met keuring over ongeveer 5 vierkante meter repareren daarnaast is er een pimp Inc. zichtbaar bij de dakrand ongeveer twee vierkante meter behandelen drie tegels liggen los bij de opstand vervangen Klant is over 6 m beschadigd repareren twee lichtkoepels vertonen scheurvorming vervangen er is plooivorming in de dakbedekking over 4 m repareren de hemelwater afvoer is vervuil Rein Bij de ontluchting is het kitwerk vergaan repareren verder is er vervuiling op het hele dakvlak ongeveer 20 vierkante meter reinigen tot slot liggen er vier tegels los bij de ingang vervangen',
+    sections: ['Dakvlak 1', 'Dakvlak 2'],
+    items: [
+      { component: 'Mudcurling', roofSection: 'Dakvlak 1', size: '5', unit: 'm²', action: 'Repareren' },
+      { component: 'Pimpling', roofSection: 'Dakvlak 1', size: '2', unit: 'm²', action: 'Behandelen' },
+      { component: 'Tegels', roofSection: 'Dakvlak 1', count: '3', action: 'Vervangen' },
+      { category: 'Dakranden / opgaand werk', component: 'Randafwerkingsprofielen', roofSection: 'Dakvlak 1', size: '6', unit: 'm¹', action: 'Repareren' },
+      { component: 'Lichtkoepels', roofSection: 'Dakvlak 1', count: '2', action: 'Vervangen' },
+      { component: 'Plooivorming', roofSection: 'Dakvlak 1', size: '4', unit: 'm¹', action: 'Repareren' },
+      { component: 'Hemelwaterafvoeren', roofSection: 'Dakvlak 1', action: 'Reinigen' },
+      { component: 'Vloeibare afdichting / kitwerk', roofSection: 'Dakvlak 1', action: 'Repareren' },
+      { component: 'Vervuiling', roofSection: 'Dakvlak 1', size: '20', unit: 'm²', action: 'Reinigen' },
+      { component: 'Tegels', roofSection: 'Dakvlak 1', count: '4', action: 'Vervangen' },
+    ],
+  },
+  {
+    name: 'Android: "klant" is geen dakrand zonder maat of gebrek',
+    text: 'De klant is tevreden en wil een offerte',
+    items: [{ component: '' }],
+  },
+  {
+    name: 'actiestammen: rein, reinig, vervang, repareer, behandel, controleer',
+    text: 'de afvoer is verstopt rein de lichtkoepel is gescheurd vervang',
+    items: [{ component: 'Hemelwaterafvoeren', action: 'Reinigen' }, { component: 'Lichtkoepels', action: 'Vervangen' }],
+  },
+  {
+    name: 'klankmatig: "gescheurt", "lichtkoepl", "plooivormink"',
+    text: 'de lichtkoepl is gescheurt vervang',
+    items: [{ component: 'Lichtkoepels', action: 'Vervangen' }],
   },
   {
     name: '"dakvlak" zonder nummer of naam is geen nieuw dakvlak',
@@ -272,6 +304,21 @@ for (const [spoken, want] of [['Dakvlak een', 'Dakvlak 1'], ['dakvlak één', 'D
   check(`dakvlak "${spoken}" -> ${want}`, got === want, `kreeg ${got}`)
 }
 check('canonicalSection: "Dakvlak één" = bestaand "Dakvlak 1"', canonicalSection('Dakvlak één', sectionsOf) === 'Dakvlak 1', canonicalSection('Dakvlak één', sectionsOf))
+// Sound-based matching, de-duplicating dictation and scoring alternatives
+check('phoneticKey: ij = ei, dt = t, c = k', phoneticKey('rijt') === phoneticKey('reit') && phoneticKey('gescheurd') === phoneticKey('gescheurt') && phoneticKey('pimpinc') === phoneticKey('pimpink'), `${phoneticKey('gescheurd')} ${phoneticKey('gescheurt')}`)
+check('phoneticKey: double letters and a final n', phoneticKey('tegels') === phoneticKey('tegelz') && phoneticKey('maan') === phoneticKey('maa'), '')
+for (const [heard, want] of [['pimp inc', 'pimpling'], ['met keuring', 'mudcurling'], ['dak rand', 'dakrand'], ['mud curling', 'mudcurling'], ['lichtkoepl', 'lichtkoepels'], ['gescheurt', 'gescheurd']] as const) {
+  const fixed = cleanSpoken(`het ${heard} is`)
+  check(`cleanSpoken: "${heard}" -> ${want}`, fixed.includes(want) || fixed.includes(want.slice(0, -1)), fixed)
+}
+check('repairSpoken: ordinary words stay (hoogste punt, ongeveer, zichtbaar)', repairSpoken('hoogste punt ongeveer zichtbaar') === 'hoogste punt ongeveer zichtbaar', repairSpoken('hoogste punt ongeveer zichtbaar'))
+check('repairSpoken: "klant" with a measure = dakrand', /dakrand is over 6 m/.test(repairSpoken('Klant is over 6 m beschadigd')), repairSpoken('Klant is over 6 m beschadigd'))
+check('repairSpoken: "klant" alone stays', repairSpoken('de klant belt morgen') === 'de klant belt morgen', repairSpoken('de klant belt morgen'))
+check('mergeTranscript: Android repeats a final result', mergeTranscript('de tegels liggen los', 'de tegels liggen los') === 'de tegels liggen los', mergeTranscript('de tegels liggen los', 'de tegels liggen los'))
+check('mergeTranscript: cumulative result replaces the shorter one', mergeTranscript('de tegels liggen', 'de tegels liggen los en vervangen') === 'de tegels liggen los en vervangen', mergeTranscript('de tegels liggen', 'de tegels liggen los en vervangen'))
+check('mergeTranscript: overlap after a restart is dropped', mergeTranscript('de tegels liggen los', 'liggen los en moeten vervangen') === 'de tegels liggen los en moeten vervangen', mergeTranscript('de tegels liggen los', 'liggen los en moeten vervangen'))
+check('mergeTranscript: new text is glued', mergeTranscript('de tegels liggen los', 'twee lichtkoepels zijn gescheurd') === 'de tegels liggen los twee lichtkoepels zijn gescheurd', '')
+check('termScore: the alternative with more of our terms scores higher', termScore('de lichtkoepel is gescheurd repareren') > termScore('het is een mooie dag vandaag'), `${termScore('de lichtkoepel is gescheurd repareren')} vs ${termScore('het is een mooie dag vandaag')}`)
 // Count stays empty until the inspector fills it in
 check('count is empty by default', parseSpeechMulti('De pluvia-afvoer is lek').items[0].count === '', parseSpeechMulti('De pluvia-afvoer is lek').items[0].count)
 

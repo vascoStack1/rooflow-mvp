@@ -39,7 +39,7 @@ npm run test:api         # test van de Baudex-API
 
 Read-only API in `api/v1/` (Vercel serverless functie), beschreven in [`docs/baudex-api.md`](docs/baudex-api.md) en [`openapi.yaml`](openapi.yaml).
 Voer eerst `supabase/api.sql` uit (inspecteur per project en de view `inspection_overview`), en wel **vóór** je de app deployt die de inspecteur opslaat.
-Voer daarna `supabase/baudex-v2.sql` uit (RGS+-nummer, vaste codes, optioneel aantal, `bijgewerkt_op`-trigger en herbouw van de view), ook **vóór** de deploy van de app die deze velden opslaat. Daarna `supabase/baudex-v3.sql` (soft delete: `deleted_at` op projecten, dakvlakken en gebreken, en de view zonder verwijderde gebreken), vóór de deploy van de app en de API die dit gebruiken.
+Voer daarna `supabase/baudex-v2.sql` uit (RGS+-nummer, vaste codes, optioneel aantal, `bijgewerkt_op`-trigger en herbouw van de view), ook **vóór** de deploy van de app die deze velden opslaat. Daarna `supabase/baudex-v3.sql` (soft delete: `deleted_at` op projecten, dakvlakken en gebreken, en de view zonder verwijderde gebreken), vóór de deploy van de app en de API die dit gebruiken. Voor het spraaklogboek (ruwe transcripts per toestel, alleen leesbaar voor kantoor): `supabase/speech-logs.sql`.
 
 Extra omgevingsvariabelen in Vercel (Project Settings → Environment Variables, alleen voor de server, **zonder** `VITE_`-prefix):
 

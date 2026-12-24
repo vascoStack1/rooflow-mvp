@@ -148,8 +148,11 @@ export const contentStems = (text: string) =>
 export let STEM_DF = new Map<string, number>()
 export type SpeechEntry = { category: string; component: ComponentData; nameStems: string[]; defects: { text: string; stems: string[] }[] }
 export let SPEECH_INDEX: SpeechEntry[] = []
+// Built on first use from the lists (see lexicon()); reset when the lists change
+let LEXICON: { terms: { word: string; key: string }[]; known: Set<string> } | null = null
 export let ALL_TAGS: string[] = []
 export function rebuildSpeechIndex() {
+  LEXICON = null
   STEM_DF = new Map()
   SPEECH_INDEX = CATEGORIES.flatMap((category) =>
     category.onderdelen.map((component) => {
@@ -240,7 +243,7 @@ export function normalizeSpoken(text: string): string {
     .replace(/(?<![\p{L}])(?:mudde|mud|mood|mod|mat|mutt|mut|mad)\s*-?\s*(?:curl|kurl|kerl)\p{L}*/giu, 'mudcurling')
     .replace(/(?<![\p{L}])marling(?![\p{L}])/giu, 'mudcurling')
     // Pimpling: "pimpelen", "pimpeling", "pimping", "pimpel", "pimple"
-    .replace(/(?<![\p{L}])pimp\p{L}{0,6}(?![\p{L}])/giu, 'pimpling')
+    .replace(/(?<![\p{L}])pimp\p{L}{0,6}(?:\s+ink\.?|\s+inc\.?)?(?![\p{L}])/giu, 'pimpling')
     // Dakrand: "te krant", "de krant", "dak rand"
     .replace(/(?<![\p{L}])(?:te|de)\s+krant(?![\p{L}])/giu, 'dakrand')
     .replace(/(?<![\p{L}])dak\s+rand(?![\p{L}])/giu, 'dakrand')
@@ -249,6 +252,9 @@ export function normalizeSpoken(text: string): string {
     // "losliggen", "los liggend" = "liggen los"
     .replace(/(?<![\p{L}])los\s*ligg\p{L}*/giu, 'liggen los')
 }
+
+/** normalizeSpoken plus the phonetic repair of misheard terms: what the parsers use */
+export const cleanSpoken = (text: string) => repairSpoken(normalizeSpoken(text))
 
 /** "Dakvlak één", "dakvlak een", "Dakvlak 01" and "dakvlak 1" are the same roof section: compared on this form */
 export function sectionKey(name: string): string {
@@ -267,7 +273,7 @@ const SECTION_NAMES = 'noordoost|noordwest|zuidoost|zuidwest|noord|zuid|oost|wes
 export function parseSpeech(text: string, sections: string[] | null = null): ParsedSpeech {
   const out: ParsedSpeech = { ...EMPTY_DRAFT, count: '', unknownType: '', recognized: [], named: false }
   const extraNotes: string[] = []
-  let rest = normalizeSpoken(text).toLowerCase()
+  let rest = cleanSpoken(text).toLowerCase()
   // "dakvlak een/één/twee" is a number here, not the article
   rest = rest.replace(new RegExp(`(?<![\\p{L}])dakvlak\\s+(${NUM_WORD_PATTERN})(?![\\p{L}])`, 'gu'), (_m, word: string) => `dakvlak ${NUM_WORDS[word]}`)
   rest = rest.replace(/maat\s+genoemd\s*:?/gu, ' ').replace(/water\s+blijft\s+(?:er\s+)?(?:plaatselijk\s+)?staan/gu, 'waterstand')
@@ -336,7 +342,7 @@ export function parseSpeech(text: string, sections: string[] | null = null): Par
     [/(?<!\p{L})(?:vervang\p{L}*|(?:nieuw\p{L}*\s+)?(?:plaats|aanbrengen)\p{L}*)/u, 'Vervangen'],
     [/(?<!\p{L})(?:repar\p{L}*|herstel\p{L}*)/u, 'Repareren'],
     [/(?<!\p{L})behandel\p{L}*/u, ACTIONS.includes('Behandelen') ? 'Behandelen' : 'Anders'],
-    [/(?<!\p{L})(?:reinig\p{L}*|schoonmaak\p{L}*|schoonmaken|ontstop\p{L}*|schoonvegen)/u, 'Reinigen'],
+    [/(?<!\p{L})(?:reinig\p{L}*|rein(?![\p{L}])|schoonmaak\p{L}*|schoonmaken|ontstop\p{L}*|schoonvegen)/u, 'Reinigen'],
     [/(?<!\p{L})(?:controle\p{L}*|inspecteer\p{L}*|inspectie|nakijken)/u, 'Controleren'],
   ]
   if (advice && ACTIONS.includes('Anders')) out.action = 'Anders'
@@ -553,7 +559,7 @@ function splitAtComponents(clause: string): string[] {
   return pieces
 }
 
-const ACTION_WORD = /^(?:repar\p{L}*|gerepareerd|vervang\p{L}*|vervangen|reinig\p{L}*|gereinigd|behandel\p{L}*|controleer\p{L}*|herstel\p{L}*|ontstop\p{L}*|schoonmaak\p{L}*)$/u
+const ACTION_WORD = /^(?:repar\p{L}*|gerepareerd|vervang\p{L}*|vervangen|reinig\p{L}*|rein|gereinigd|behandel\p{L}*|controleer\p{L}*|herstel\p{L}*|ontstop\p{L}*|schoonmaak\p{L}*)$/u
 const ACTION_TAIL = new Set(['worden', 'wordt', 'moeten', 'moet', 'te', 'zullen', 'zal', 'dient', 'dienen'])
 
 /**
@@ -633,7 +639,7 @@ function mergeIdentical(items: ParsedSpeech[]): ParsedSpeech[] {
 export type MultiParse = { items: ParsedSpeech[]; skipped: string[] }
 
 export function parseSpeechMulti(rawText: string, sections: string[] | null = null, ctx: SpeechContext = {}): MultiParse {
-  const text = normalizeSpoken(rawText)
+  const text = cleanSpoken(rawText)
   const units: { text: string; parsed: ParsedSpeech }[] = []
   const skipped: string[] = []
   let prefix = ''
@@ -900,4 +906,125 @@ export function codesFor(categoryName: string, componentLabel: string, defectTex
   const category = CATEGORIES.find((item) => item.name === categoryName)
   const part = category?.onderdelen.find((item) => item.label === componentLabel)
   return { categoryCode: category?.code ?? '', componentCode: part?.code ?? '', defectCode: part?.gebrekCodes?.[defectText] ?? '' }
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// Device-independent recognition: every phone / browser mishears differently, so words are compared by SOUND
+// ---------------------------------------------------------------------------------------------
+
+/** Dutch sound key: ij/ei, ou/au, eu/u, dt/d/t, c/k, ch/g, v/f, z/s, double letters and a final n dropped. */
+export function phoneticKey(word: string): string {
+  let s = word.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z]/g, '')
+  s = s
+    .replace(/sch/g, 'sg').replace(/ij/g, 'ei').replace(/y/g, 'i').replace(/ou/g, 'au').replace(/eu/g, 'u')
+    .replace(/ch/g, 'g').replace(/ng/g, 'nk').replace(/ck/g, 'k').replace(/qu/g, 'kw').replace(/ph/g, 'f')
+    .replace(/c(?=[ei])/g, 's').replace(/c/g, 'k').replace(/v/g, 'f').replace(/z/g, 's').replace(/dt/g, 't')
+  s = s.replace(/(.)\1+/g, '$1').replace(/d$/, 't').replace(/n$/, '')
+  return s
+}
+
+const SPOKEN_TERMS = ['dakrand', 'mudcurling', 'pimpling', 'bitumen', 'afvoer', 'afschot', 'pluvia', 'opstand', 'boeideel', 'daktrim', 'tegels', 'lichtkoepel', 'lichtkoepels', 'reinigen', 'vervangen', 'repareren', 'behandelen', 'controleren', 'herstellen']
+const GENERIC_LABEL_WORDS = new Set(['algehele', 'indruk', 'opgaand', 'werk', 'vloeibare', 'afdichting'])
+
+/** Terms we compare against: parts, defect words, actions, materials; and every word that is already a known word. */
+function lexicon() {
+  if (LEXICON) return LEXICON
+  const words = new Set<string>(SPOKEN_TERMS)
+  const known = new Set<string>([...words, ...STOPWORDS, ...Object.keys(ALIASES), ...Object.keys(NUM_WORDS), 'meter', 'vierkante', 'centimeter', 'centimeters', 'stuks', 'stuk', 'keer', 'komma', 'dakvlak'])
+  const wordsIn = (text: string) => text.toLowerCase().match(/\p{L}+/gu) ?? []
+  for (const entry of SPEECH_INDEX) {
+    for (const word of wordsIn(entry.component.label)) { known.add(word); if (word.length >= 5 && !GENERIC_LABEL_WORDS.has(word)) words.add(word) }
+    for (const defect of entry.defects) for (const word of wordsIn(defect.text)) { known.add(word); if (word.length >= 6 && !STOPWORDS.has(word)) words.add(word) }
+  }
+  for (const action of ACTIONS) for (const word of wordsIn(action)) { known.add(word); words.add(word) }
+  for (const item of MATERIAL_ITEMS) for (const word of wordsIn(item.name)) { known.add(word); if (word.length >= 6) words.add(word) }
+  LEXICON = { terms: [...words].map((word) => ({ word, key: phoneticKey(word) })), known }
+  return LEXICON
+}
+
+const bare = (word: string) => word.replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu, '')
+
+/**
+ * Replaces misheard terms by the term from our lists that sounds the same. One, two and three consecutive words are tried
+ * joined ("pimp inc" -> pimpling, "dak rand" -> dakrand). Fuzzy (Levenshtein <= 2 on the sound keys) only for words of 6+
+ * letters; short and ordinary (known) words are left alone. "klant"/"krant" is the dakrand only next to a measure or a defect.
+ */
+export function repairSpoken(text: string): string {
+  const { terms, known } = lexicon()
+  const parts = text.split(/\s+/).filter(Boolean)
+  const out: string[] = []
+  for (let i = 0; i < parts.length; ) {
+    let replaced = false
+    for (const n of [3, 2, 1]) {
+      if (i + n > parts.length) continue
+      const window = parts.slice(i, i + n)
+      const words = window.map((part) => bare(part).toLowerCase())
+      if (words.some((word) => !word || /\d/.test(word) || (n > 1 && word.length < 3))) continue
+      if (n === 1 && known.has(words[0])) continue
+      const joined = words.join('')
+      const key = phoneticKey(joined)
+      const allKnown = words.every((word) => known.has(word))
+      let best: { word: string; distance: number } | null = null
+      for (const term of terms) {
+        if (Math.abs(term.key.length - key.length) > 2) continue
+        const distance = term.key === key ? 0 : key.length >= 6 && term.key.length >= 6 && joined.length >= 6 ? levenshtein(key, term.key) : 9
+        // At most 2 typos, and at most 1 per 4 letters: "hoogste" is not "laagste"
+        if (distance > 0 && distance > Math.floor(Math.max(key.length, term.key.length) / 4)) continue
+        // Words that are all known already (e.g. "dak" "rand"): only an exact sound match may join them
+        if (distance > 2 || (allKnown && distance > 0) || (distance === 0 && key.length < 4)) continue
+        if (!best || distance < best.distance) best = { word: term.word, distance }
+      }
+      if (!best) continue
+      const trailing = window[window.length - 1].match(/[^\p{L}\d]+$/u)?.[0] ?? ''
+      out.push(`${best.word}${trailing}`)
+      i += n
+      replaced = true
+      break
+    }
+    if (!replaced) { out.push(parts[i]); i++ }
+  }
+  // "klant" / "krant" is dictation for "dakrand", but only when a measure or a defect follows in the same clause
+  const clause = out.join(' ')
+  return clause.replace(/(?<![\p{L}])(?:klant|krant)(?![\p{L}])(?=(?:\s+\S+){0,8}?\s+(?:\d+\s*(?:m|m²|meter|cm|vierkante)|vierkante|beschadig\p{L}*|los|verzakt\p{L}*|vervuil\p{L}*|gescheurd|scheur\p{L}*|lek\p{L}*|losgeraakt))/giu, 'dakrand')
+}
+
+/** How many terms from our lists a transcript contains: used to pick the best of the recognizer's alternatives. */
+export function termScore(text: string): number {
+  const { terms, known } = lexicon()
+  const cleaned = cleanSpoken(text).toLowerCase()
+  const words = cleaned.match(/\p{L}+/gu) ?? []
+  const termWords = new Set(terms.map((term) => term.word))
+  let score = 0
+  for (const word of words) {
+    if (termWords.has(word)) score += 2
+    else if (known.has(word) && !STOPWORDS.has(word)) score += 1
+  }
+  score += (cleaned.match(/\d+(?:[.,]\d+)?\s*(?:m²|m2|m|meter|vierkante|cm|stuks?)/gu) ?? []).length * 2
+  score += (cleaned.match(/(?<![\p{L}])(?:repar|vervang|reinig|behandel|controleer)\p{L}*/gu) ?? []).length * 2
+  return score
+}
+
+/**
+ * Glues two pieces of dictation together without repeating words: Chrome on Android sometimes sends the same final result
+ * again, or one that starts with everything said before, and a restarted session may repeat the last words.
+ */
+export function mergeTranscript(a: string, b: string): string {
+  const left = a.trim()
+  const right = b.trim()
+  if (!left) return right
+  if (!right) return left
+  const norm = (value: string) => value.toLowerCase().split(/\s+/).map((word) => word.replace(/[^\p{L}\d]/gu, '')).filter(Boolean)
+  const x = norm(left)
+  const y = norm(right)
+  if (y.length >= x.length && x.every((word, index) => word === y[index])) return right // b repeats a and goes on
+  if (x.length >= y.length && y.every((word, index) => word === x[x.length - y.length + index])) return left // b is the tail of a
+  for (let size = Math.min(x.length, y.length); size >= 2; size--) {
+    if (x.slice(x.length - size).every((word, index) => word === y[index])) {
+      // Drop the first `size` words of b (the original spelling of the rest is kept)
+      const rest = right.split(/\s+/).filter((word) => /[\p{L}\d]/u.test(word)).slice(size)
+      return [left, ...rest].join(' ')
+    }
+  }
+  return `${left} ${right}`
 }
