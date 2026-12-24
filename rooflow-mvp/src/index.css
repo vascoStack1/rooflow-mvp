@@ -2255,3 +2255,5 @@ button.project-defect b { grid-column: 2; }
 .transcript-details { margin: 8px 0 12px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--bg-soft); border-radius: 12px; }
 .transcript-details summary { color: var(--primary-2); font-weight: 700; cursor: pointer; }
 .transcript-details textarea { width: 100%; margin: 10px 0; }
+
+.project-delete { margin-top: 18px; }

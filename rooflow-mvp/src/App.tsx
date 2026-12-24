@@ -1385,6 +1385,7 @@ function ProjectDetail({
   onPlan,
   onStart,
   onOpenDefect,
+  onDelete,
 }: {
   project: Project
   defects: Defect[]
@@ -1395,6 +1396,8 @@ function ProjectDetail({
   onPlan: () => void
   onStart: () => void
   onOpenDefect: (defect: Defect) => void
+  /** Only given for the office */
+  onDelete?: () => void
 }) {
   const [form, setForm] = useState<ProjectDraft>(() => toProjectDraft(project))
   const [sections, setSections] = useState<RoofSection[]>(project.roofSections)
@@ -1451,6 +1454,7 @@ function ProjectDetail({
       </section>
       <Button variant="secondary" onClick={onPlan}>Afspraak inplannen</Button>
       <Button onClick={onStart}>Start inspectie</Button>
+      {onDelete && <button type="button" className="action-button secondary danger project-delete" onClick={onDelete}>Project verwijderen</button>}
     </div>
   )
 }
@@ -2799,6 +2803,25 @@ function App() {
     if (toCheck) navigate('e-check')
   }
 
+  // Office only: soft delete of the project (deleted_at on project, roof sections and defects; appointments are really removed)
+  const deleteProjectWithConfirm = (project: Project) => {
+    if (!isOffice) return
+    const own = defects.filter((defect) => defect.projectId === project.id).length
+    const planned = appointments.filter((appointment) => appointment.projectId === project.id).length
+    const message = `Project "${project.name}" verwijderen?\n\nDit verbergt het project, ${project.roofSections.length} ${project.roofSections.length === 1 ? 'dakvlak' : 'dakvlakken'} en ${own} ${own === 1 ? 'gebrek' : 'gebreken'} voor iedereen` + (planned ? ` en wist ${planned} ${planned === 1 ? 'afspraak' : 'afspraken'}` : '') + '.\n\nDit kan niet ongedaan worden gemaakt.'
+    if (!window.confirm(message)) return
+    // The sync layer turns this into deleted_at on the project, its roof sections and defects (db.deleteProject) and removes the appointments
+    setProjects((current) => current.filter((item) => item.id !== project.id))
+    setDefects((current) => current.filter((item) => item.projectId !== project.id))
+    setAppointments((current) => current.filter((item) => item.projectId !== project.id))
+    if (activeInspectionId === project.id) setActiveInspectionId(null)
+    setSelectedProjectId(null)
+    showToast('Project verwijderd')
+    const previous = history[history.length - 1] ?? 'projects'
+    setHistory(history.slice(0, -1))
+    setScreen(previous === 'project-detail' ? 'projects' : previous)
+  }
+
   // ---- Open, change and delete a saved defect (project screen and defect list) ----
   const editing = editingId ? defects.find((item) => item.id === editingId) : undefined
   const editProject = editing ? projects.find((item) => item.id === editing.projectId) : undefined
@@ -3056,6 +3079,7 @@ function App() {
           onPlan={() => setEditor({ projectId: selectedProject.id, date: toISODate(new Date()), time: '09:00' })}
           onStart={() => beginInspection(selectedProject)}
           onOpenDefect={openDefect}
+          onDelete={isOffice ? () => deleteProjectWithConfirm(selectedProject) : undefined}
         />
       </div>
     ) : (
