@@ -241,11 +241,12 @@ export function normalizeSpoken(text: string): string {
     // Mudcurling: "met keuring", "moodcurling", "marling", "mud curling", "mutt curling", "mat curling", ...
     .replace(/(?<![\p{L}])met\s+keuring(?![\p{L}])/giu, 'mudcurling')
     .replace(/(?<![\p{L}])(?:mudde|mud|mood|mod|mat|mutt|mut|mad)\s*-?\s*(?:curl|kurl|kerl)\p{L}*/giu, 'mudcurling')
+    .replace(/(?<![\p{L}])(?:munt|mond|mont)\s*-?\s*keuring(?![\p{L}])/giu, 'mudcurling')
     .replace(/(?<![\p{L}])marling(?![\p{L}])/giu, 'mudcurling')
     // Pimpling: "pimpelen", "pimpeling", "pimping", "pimpel", "pimple"
+    .replace(/(?<![\p{L}])pi?p+[ei]l(?:ing|ling|en)?(?![\p{L}])/giu, 'pimpling')
     .replace(/(?<![\p{L}])pimp\p{L}{0,6}(?:\s+ink\.?|\s+inc\.?)?(?![\p{L}])/giu, 'pimpling')
-    // Dakrand: "te krant", "de krant", "dak rand"
-    .replace(/(?<![\p{L}])(?:te|de)\s+krant(?![\p{L}])/giu, 'dakrand')
+    // Dakrand: "dak rand" ("de krant" / "klant" only with a measure or defect next to it: see repairSpoken)
     .replace(/(?<![\p{L}])dak\s+rand(?![\p{L}])/giu, 'dakrand')
     // Bitumen: "bit endt", "bit ent"
     .replace(/(?<![\p{L}])bit\s+en(?:d)?t(?![\p{L}])/giu, 'bitumen')
@@ -581,6 +582,23 @@ function splitAtActions(sentence: string): string[] {
       const before = words.slice(from, i).join(' ')
       // only when there is something in front that is not itself already finished by an action
       if (before.trim()) { pieces.push(before); from = i; actions += 0.5 }
+    }
+    // The end of a measure ("vijf vierkante meter", "6 m") followed by another part or a defect word: the next defect begins
+    if (/^(?:meter|m|m²|m2|cm|centimeters?)$/iu.test(word) && i > from && (/^\d/.test(words[i - 1] ?? '') || /^vierkante$/iu.test(words[i - 1] ?? '') || NUM_WORDS[(words[i - 1] ?? '').toLowerCase()])) {
+      const here = words.slice(from, i).map((w) => componentKeyOfWord(w.replace(/[.,;:!?]+$/, ''))).find(Boolean)
+      let next = ''
+      for (let k = i + 1; k < Math.min(words.length, i + 5); k++) {
+        const w = words[k].replace(/[.,;:!?]+$/, '').toLowerCase()
+        if (LOCATIVE_PREPOSITIONS.has(w) || ACTION_WORD.test(w)) break
+        next = componentKeyOfWord(w) || (DEFECT_WORD.test(w) ? 'defect' : '')
+        if (next) break
+      }
+      if (here && next && next !== here && next !== 'defect') {
+        pieces.push(words.slice(from, i + 1).join(' '))
+        from = i + 1
+        actions += 1
+        continue
+      }
     }
     if (!ACTION_WORD.test(words[i].toLowerCase().replace(/[.,;:!?]+$/, ''))) continue
     let end = i + 1
@@ -995,7 +1013,7 @@ export function repairSpoken(text: string): string {
   }
   // "klant" / "krant" is dictation for "dakrand", but only when a measure or a defect follows in the same clause
   const clause = out.join(' ')
-  return clause.replace(/(?<![\p{L}])(?:klant|krant)(?![\p{L}])(?=(?:\s+\S+){0,8}?\s+(?:\d+\s*(?:m|m²|meter|cm|vierkante)|vierkante|beschadig\p{L}*|los|verzakt\p{L}*|vervuil\p{L}*|gescheurd|scheur\p{L}*|lek\p{L}*|losgeraakt))/giu, 'dakrand')
+  return clause.replace(/(?<![\p{L}])(?:(?:te|de)\s+)?(?:klant|krant)(?![\p{L}])(?=(?:\s+\S+){0,8}?\s+(?:\d+\s*(?:m|m²|meter|cm|vierkante)|vierkante|beschadig\p{L}*|los|verzakt\p{L}*|vervuil\p{L}*|gescheurd|scheur\p{L}*|lek\p{L}*|losgeraakt))/giu, 'dakrand')
 }
 
 /** How many terms from our lists a transcript contains: used to pick the best of the recognizer's alternatives. */

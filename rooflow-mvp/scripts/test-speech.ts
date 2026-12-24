@@ -163,6 +163,19 @@ const cases: Case[] = [
       { component: 'Tegels', roofSection: 'Dakvlak 1', count: '4', action: 'Vervangen' },
     ],
   },
+  ...['munt keuring', 'mond keuring'].map((word) => ({ name: `spraakfout "${word}" is Mudcurling`, text: `het dak vertoont ${word} over ongeveer vijf vierkante meter`, items: [{ component: 'Mudcurling', size: '5', unit: 'm²' }] })),
+  { name: 'spraakfout "pippeling" is Pimpling', text: 'er is pippeling zichtbaar', items: [{ component: 'Pimpling' }] },
+  {
+    name: '"de krant" is de dakrand mét maat of gebrek',
+    text: 'De Krant is over 6 m beschadigd',
+    items: [{ category: 'Dakranden / opgaand werk', component: 'Randafwerkingsprofielen', size: '6', unit: 'm¹' }],
+  },
+  { name: '"de krant" zonder maat of gebrek is gewoon een krant', text: 'de krant ligt op tafel', items: [{ component: '' }] },
+  {
+    name: 'na een maat begint een nieuw gebrek als er een ander onderdeel volgt (geen actiewoord, geen verbindingswoord)',
+    text: 'de lichtkoepel is gescheurd 2 vierkante meter de afvoer is verstopt 3 m de tegels liggen los',
+    items: [{ component: 'Lichtkoepels' }, { component: 'Hemelwaterafvoeren' }, { component: 'Tegels' }],
+  },
   {
     name: 'Android: "klant" is geen dakrand zonder maat of gebrek',
     text: 'De klant is tevreden en wil een offerte',
