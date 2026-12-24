@@ -11,6 +11,7 @@
     "test:recognize": "node scripts/test-recognize.ts",
     "test:api": "node --import ./scripts/ts-resolve.mjs scripts/test-api.ts",
     "test:speech": "node scripts/test-speech.ts",
+    "test:parse": "node scripts/test-parse.ts",
     "gen:api-defaults": "node scripts/gen-default-lists.mjs"
   },
   "dependencies": {

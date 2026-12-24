@@ -1,0 +1,1501 @@
+{
+ "defects": [
+  {
+   "name": "pluvia-afvoer + afschot, projectzin eruit",
+   "text": "De pluvia-afvoer is lek. VvE Waterland 5 Purmerend. Op combinatie dak komt onvoldoende afschot, adviseer isolatie toe te brengen afschot zodat beter toeloopt, hoogste punt laagste punt 2 cm. Maat genoemd: 0,1 m¹.",
+   "items": [
+    {
+     "component": "Hemelwaterafvoeren",
+     "defect": "De pluvia-afvoer is lek",
+     "noteNot": [
+      "Waterland",
+      "Purmerend"
+     ]
+    },
+    {
+     "component": "Wateraccumulatie / waterhuishouding",
+     "defect": "Het afschot van het dak is onvoldoende",
+     "action": "",
+     "noteHas": [
+      "2 cm",
+      "Afschot aanbrengen"
+     ],
+     "noteNot": [
+      "Waterland",
+      "Purmerend",
+      "toeloopt"
+     ]
+    }
+   ],
+   "skipped": [
+    "VvE Waterland 5 Purmerend."
+   ]
+  },
+  {
+   "name": "huidig project en adres uit de context, eigenschap uit de lijst",
+   "text": "Bedrijfspand Zaandam, Kerkstraat 12. De transparante lichtkoepel heeft een scheur, 100 bij 100 cm. De afvoer is verstopt, reinigen.",
+   "ctx": {
+    "projectName": "Bedrijfspand Zaandam",
+    "address": "Kerkstraat 12",
+    "city": "Zaandam"
+   },
+   "items": [
+    {
+     "component": "Lichtkoepels",
+     "tags": [
+      "Transparant"
+     ],
+     "noteNot": [
+      "Transparant",
+      "Kerkstraat",
+      "Zaandam"
+     ],
+     "size": "100"
+    },
+    {
+     "component": "Hemelwaterafvoeren",
+     "action": "Reinigen"
+    }
+   ],
+   "skipped": [
+    "Bedrijfspand Zaandam, Kerkstraat 12."
+   ]
+  },
+  {
+   "name": "water blijft staan wint van afvoer, drie gebreken",
+   "text": "Pluviaal is verstopt, reinigen. Water blijft staan bij de hoek, hoogste punt laagste punt 3 cm. Dakvlak 2 heeft een lekkende lichtkoepel. Adres is Dorpsstraat 3 in Edam.",
+   "items": [
+    {
+     "component": "Hemelwaterafvoeren",
+     "action": "Reinigen"
+    },
+    {
+     "component": "Wateraccumulatie / waterhuishouding",
+     "noteHas": [
+      "3 cm"
+     ]
+    },
+    {
+     "component": "Lichtkoepels"
+    }
+   ],
+   "skipped": [
+    "Adres is Dorpsstraat 3 in Edam."
+   ]
+  },
+  {
+   "name": "tegels en dakrand: twee verschillende gebreken met eigen actie, aantal en maat",
+   "text": "De tegels liggen los en moeten vervangen worden, drie stuks. De dakrand is beschadigd en moet behandeld worden, ongeveer vier meter.",
+   "items": [
+    {
+     "category": "Ballast",
+     "component": "Tegels",
+     "action": "Vervangen",
+     "count": "3"
+    },
+    {
+     "category": "Dakranden / opgaand werk",
+     "action": "Behandelen",
+     "size": "4",
+     "unit": "m¹",
+     "component": "Randafwerkingsprofielen"
+    }
+   ]
+  },
+  {
+   "name": "iOS-dictaat zonder leestekens: twee gebreken, actie/aantal/maat bij het dichtstbijzijnde onderdeel",
+   "text": "De tegels liggen lossen moeten vervangen worden drie stuks dakrand is beschadigd en moet behandeld worden ongeveer 4 m",
+   "items": [
+    {
+     "category": "Ballast",
+     "component": "Tegels",
+     "defect": "De aanwezige tegels liggen los",
+     "action": "Vervangen",
+     "count": "3",
+     "noteNot": [
+      "tegels",
+      "liggen",
+      "lossen",
+      "behandeld",
+      "vervangen"
+     ]
+    },
+    {
+     "category": "Dakranden / opgaand werk",
+     "component": "Randafwerkingsprofielen",
+     "action": "Behandelen",
+     "size": "4",
+     "unit": "m¹",
+     "noteNot": [
+      "dakrand",
+      "beschadigd",
+      "behandeld",
+      "ongeveer"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "zonder leestekens, drie onderdelen, spraakfout \"losliggen\"",
+   "text": "de tegels losliggen lichtkoepel is gescheurd twee stuks afvoer is verstopt reinigen",
+   "items": [
+    {
+     "component": "Tegels",
+     "defect": "De aanwezige tegels liggen los"
+    },
+    {
+     "component": "Lichtkoepels",
+     "count": "2"
+    },
+    {
+     "component": "Hemelwaterafvoeren",
+     "action": "Reinigen"
+    }
+   ]
+  },
+  {
+   "name": "losse/lossen/los komen niet in de opmerking als \"liggen los\" is herkend",
+   "text": "de losse tegels liggen lossen moeten vervangen worden",
+   "items": [
+    {
+     "component": "Tegels",
+     "defect": "De aanwezige tegels liggen los",
+     "action": "Vervangen",
+     "noteNot": [
+      "losse",
+      "lossen",
+      "los"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "telwoord aan het begin van de zin is het aantal, niet de opmerking",
+   "text": "Drie tegels liggen los",
+   "items": [
+    {
+     "component": "Tegels",
+     "defect": "De aanwezige tegels liggen los",
+     "count": "3",
+     "noteNot": [
+      "drie"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "telwoorden: twee, twaalf, twintig, dertig, honderd, een",
+   "text": "twee lichtkoepels zijn gescheurd twaalf tegels liggen los twintig afvoeren zijn verstopt",
+   "items": [
+    {
+     "component": "Lichtkoepels",
+     "count": "2",
+     "noteNot": [
+      "twee"
+     ]
+    },
+    {
+     "component": "Tegels",
+     "count": "12",
+     "noteNot": [
+      "twaalf"
+     ]
+    },
+    {
+     "component": "Hemelwaterafvoeren",
+     "count": "20",
+     "noteNot": [
+      "twintig"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "cijfer voor het onderdeel en telwoord met bijvoeglijk naamwoord",
+   "text": "Honderd losse tegels moeten vervangen worden. 4 afvoeren zijn verstopt",
+   "items": [
+    {
+     "component": "Tegels",
+     "count": "100",
+     "action": "Vervangen",
+     "noteNot": [
+      "honderd",
+      "losse"
+     ]
+    },
+    {
+     "component": "Hemelwaterafvoeren",
+     "count": "4",
+     "noteNot": [
+      "4"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "spraakfout \"mud curling\" is Mudcurling",
+   "text": "op het dakvlak zie ik mud curling",
+   "items": [
+    {
+     "category": "Dakvlak plat",
+     "component": "Mudcurling"
+    }
+   ]
+  },
+  {
+   "name": "spraakfout \"mat curling\" is Mudcurling",
+   "text": "op het dakvlak zie ik mat curling",
+   "items": [
+    {
+     "category": "Dakvlak plat",
+     "component": "Mudcurling"
+    }
+   ]
+  },
+  {
+   "name": "spraakfout \"modcurling\" is Mudcurling",
+   "text": "op het dakvlak zie ik modcurling",
+   "items": [
+    {
+     "category": "Dakvlak plat",
+     "component": "Mudcurling"
+    }
+   ]
+  },
+  {
+   "name": "spraakfout \"mudcurl\" is Mudcurling",
+   "text": "op het dakvlak zie ik mudcurl",
+   "items": [
+    {
+     "category": "Dakvlak plat",
+     "component": "Mudcurling"
+    }
+   ]
+  },
+  {
+   "name": "spraakfout \"mudcurling\" is Mudcurling",
+   "text": "op het dakvlak zie ik mudcurling",
+   "items": [
+    {
+     "category": "Dakvlak plat",
+     "component": "Mudcurling"
+    }
+   ]
+  },
+  {
+   "name": "spraakfout \"mod curling\" is Mudcurling",
+   "text": "op het dakvlak zie ik mod curling",
+   "items": [
+    {
+     "category": "Dakvlak plat",
+     "component": "Mudcurling"
+    }
+   ]
+  },
+  {
+   "name": "spraakfout \"met keuring\" is Mudcurling",
+   "text": "op het dakvlak zie ik met keuring",
+   "items": [
+    {
+     "category": "Dakvlak plat",
+     "component": "Mudcurling"
+    }
+   ]
+  },
+  {
+   "name": "spraakfout \"moodcurling\" is Mudcurling",
+   "text": "op het dakvlak zie ik moodcurling",
+   "items": [
+    {
+     "category": "Dakvlak plat",
+     "component": "Mudcurling"
+    }
+   ]
+  },
+  {
+   "name": "spraakfout \"mood curling\" is Mudcurling",
+   "text": "op het dakvlak zie ik mood curling",
+   "items": [
+    {
+     "category": "Dakvlak plat",
+     "component": "Mudcurling"
+    }
+   ]
+  },
+  {
+   "name": "spraakfout \"marling\" is Mudcurling",
+   "text": "op het dakvlak zie ik marling",
+   "items": [
+    {
+     "category": "Dakvlak plat",
+     "component": "Mudcurling"
+    }
+   ]
+  },
+  {
+   "name": "spraakfout \"mutt curling\" is Mudcurling",
+   "text": "op het dakvlak zie ik mutt curling",
+   "items": [
+    {
+     "category": "Dakvlak plat",
+     "component": "Mudcurling"
+    }
+   ]
+  },
+  {
+   "name": "spraakfout \"pimpeling\" is Pimpling",
+   "text": "er is pimpeling aanwezig op het dak",
+   "items": [
+    {
+     "category": "Dakvlak plat",
+     "component": "Pimpling"
+    }
+   ]
+  },
+  {
+   "name": "spraakfout \"pimping\" is Pimpling",
+   "text": "er is pimping aanwezig op het dak",
+   "items": [
+    {
+     "category": "Dakvlak plat",
+     "component": "Pimpling"
+    }
+   ]
+  },
+  {
+   "name": "spraakfout \"pimpel\" is Pimpling",
+   "text": "er is pimpel aanwezig op het dak",
+   "items": [
+    {
+     "category": "Dakvlak plat",
+     "component": "Pimpling"
+    }
+   ]
+  },
+  {
+   "name": "spraakfout \"pimple\" is Pimpling",
+   "text": "er is pimple aanwezig op het dak",
+   "items": [
+    {
+     "category": "Dakvlak plat",
+     "component": "Pimpling"
+    }
+   ]
+  },
+  {
+   "name": "spraakfout \"pimpling\" is Pimpling",
+   "text": "er is pimpling aanwezig op het dak",
+   "items": [
+    {
+     "category": "Dakvlak plat",
+     "component": "Pimpling"
+    }
+   ]
+  },
+  {
+   "name": "spraakfout \"pimpelen\" is Pimpling",
+   "text": "er is pimpelen aanwezig op het dak",
+   "items": [
+    {
+     "category": "Dakvlak plat",
+     "component": "Pimpling"
+    }
+   ]
+  },
+  {
+   "name": "spraakfout \"te krant\" is de dakrand",
+   "text": "te krant is beschadigd",
+   "items": [
+    {
+     "category": "Dakranden / opgaand werk",
+     "component": "Randafwerkingsprofielen"
+    }
+   ]
+  },
+  {
+   "name": "spraakfout \"de krant\" is de dakrand",
+   "text": "de krant is beschadigd",
+   "items": [
+    {
+     "category": "Dakranden / opgaand werk",
+     "component": "Randafwerkingsprofielen"
+    }
+   ]
+  },
+  {
+   "name": "spraakfout \"dak rand\" is de dakrand",
+   "text": "dak rand is beschadigd",
+   "items": [
+    {
+     "category": "Dakranden / opgaand werk",
+     "component": "Randafwerkingsprofielen"
+    }
+   ]
+  },
+  {
+   "name": "spraakfout \"dakrand\" is de dakrand",
+   "text": "dakrand is beschadigd",
+   "items": [
+    {
+     "category": "Dakranden / opgaand werk",
+     "component": "Randafwerkingsprofielen"
+    }
+   ]
+  },
+  {
+   "name": "fuzzy: \"lichtkoepl\" (1 typfout) is Lichtkoepels",
+   "text": "de lichtkoepl is gescheurd",
+   "items": [
+    {
+     "component": "Lichtkoepels"
+    }
+   ]
+  },
+  {
+   "name": "fuzzy matcht geen gewone woorden: \"het dak is nat\" geeft geen onderdeel",
+   "text": "het dak is nat en de gevel is vies en de zon schijnt",
+   "items": [
+    {
+     "component": ""
+    }
+   ]
+  },
+  {
+   "name": "dakvlak één / een / 1 is hetzelfde dakvlak",
+   "text": "Dakvlak een: de pluvia-afvoer is lek",
+   "items": [
+    {
+     "component": "Hemelwaterafvoeren",
+     "roofSection": "Dakvlak 1"
+    }
+   ]
+  },
+  {
+   "name": "lange inspraak met iOS-spraakfouten: 10 gebreken, allemaal op Dakvlak 1",
+   "text": "Dakvlak één het bit Endt dak vertoont met keuring over ongeveer vijf vierkante meter repareren daarnaast is er een pimpelen zichtbaar bij de dakrand ongeveer twee vierkante meter behandelen drie tegels liggen los bij de opstand vervangen Te Krant is over 6 m beschadigd repareren twee lichtkoepels vertonen scheurvorming vervangen er is plooivorming in de dakbedekking over 4 m repareren de hemelwater afvoer is vervuild reinigen bij de ontluchting is het kitwerk vergaan repareren verder is ze vervuiling op het hele dakvlak ongeveer 20 vierkante meter reinigen tot slot liggen er vier tegels bij de ingang vervangen",
+   "sections": [
+    "Dakvlak 1",
+    "Dakvlak 2"
+   ],
+   "items": [
+    {
+     "component": "Mudcurling",
+     "roofSection": "Dakvlak 1",
+     "size": "5",
+     "unit": "m²",
+     "action": "Repareren",
+     "noteNot": [
+      "vierkante",
+      "meter"
+     ]
+    },
+    {
+     "component": "Pimpling",
+     "roofSection": "Dakvlak 1",
+     "size": "2",
+     "unit": "m²",
+     "action": "Behandelen",
+     "noteNot": [
+      "vierkante",
+      "meter"
+     ]
+    },
+    {
+     "component": "Tegels",
+     "roofSection": "Dakvlak 1",
+     "count": "3",
+     "action": "Vervangen"
+    },
+    {
+     "category": "Dakranden / opgaand werk",
+     "component": "Randafwerkingsprofielen",
+     "roofSection": "Dakvlak 1",
+     "size": "6",
+     "unit": "m¹",
+     "action": "Repareren",
+     "noteNot": [
+      "6 m"
+     ]
+    },
+    {
+     "component": "Lichtkoepels",
+     "roofSection": "Dakvlak 1",
+     "count": "2",
+     "action": "Vervangen"
+    },
+    {
+     "component": "Plooivorming",
+     "roofSection": "Dakvlak 1",
+     "size": "4",
+     "unit": "m¹",
+     "action": "Repareren",
+     "noteNot": [
+      "4 m"
+     ]
+    },
+    {
+     "component": "Hemelwaterafvoeren",
+     "roofSection": "Dakvlak 1",
+     "action": "Reinigen"
+    },
+    {
+     "component": "Vloeibare afdichting / kitwerk",
+     "roofSection": "Dakvlak 1",
+     "action": "Repareren"
+    },
+    {
+     "component": "Vervuiling",
+     "roofSection": "Dakvlak 1",
+     "size": "20",
+     "unit": "m²",
+     "action": "Reinigen",
+     "noteNot": [
+      "dakvlak",
+      "20"
+     ]
+    },
+    {
+     "component": "Tegels",
+     "roofSection": "Dakvlak 1",
+     "count": "4",
+     "action": "Vervangen"
+    }
+   ]
+  },
+  {
+   "name": "iPhone-transcriptie B (pimp Inc., Klant, Rein): 10 gebreken op Dakvlak 1",
+   "text": "Dakvlak één het bitumen dak vertoont met keuring over ongeveer 5 vierkante meter repareren daarnaast is er een pimp Inc. zichtbaar bij de dakrand ongeveer twee vierkante meter behandelen drie tegels liggen los bij de opstand vervangen Klant is over 6 m beschadigd repareren twee lichtkoepels vertonen scheurvorming vervangen er is plooivorming in de dakbedekking over 4 m repareren de hemelwater afvoer is vervuil Rein Bij de ontluchting is het kitwerk vergaan repareren verder is er vervuiling op het hele dakvlak ongeveer 20 vierkante meter reinigen tot slot liggen er vier tegels los bij de ingang vervangen",
+   "sections": [
+    "Dakvlak 1",
+    "Dakvlak 2"
+   ],
+   "items": [
+    {
+     "component": "Mudcurling",
+     "roofSection": "Dakvlak 1",
+     "size": "5",
+     "unit": "m²",
+     "action": "Repareren"
+    },
+    {
+     "component": "Pimpling",
+     "roofSection": "Dakvlak 1",
+     "size": "2",
+     "unit": "m²",
+     "action": "Behandelen"
+    },
+    {
+     "component": "Tegels",
+     "roofSection": "Dakvlak 1",
+     "count": "3",
+     "action": "Vervangen"
+    },
+    {
+     "category": "Dakranden / opgaand werk",
+     "component": "Randafwerkingsprofielen",
+     "roofSection": "Dakvlak 1",
+     "size": "6",
+     "unit": "m¹",
+     "action": "Repareren"
+    },
+    {
+     "component": "Lichtkoepels",
+     "roofSection": "Dakvlak 1",
+     "count": "2",
+     "action": "Vervangen"
+    },
+    {
+     "component": "Plooivorming",
+     "roofSection": "Dakvlak 1",
+     "size": "4",
+     "unit": "m¹",
+     "action": "Repareren"
+    },
+    {
+     "component": "Hemelwaterafvoeren",
+     "roofSection": "Dakvlak 1",
+     "action": "Reinigen"
+    },
+    {
+     "component": "Vloeibare afdichting / kitwerk",
+     "roofSection": "Dakvlak 1",
+     "action": "Repareren"
+    },
+    {
+     "component": "Vervuiling",
+     "roofSection": "Dakvlak 1",
+     "size": "20",
+     "unit": "m²",
+     "action": "Reinigen"
+    },
+    {
+     "component": "Tegels",
+     "roofSection": "Dakvlak 1",
+     "count": "4",
+     "action": "Vervangen"
+    }
+   ]
+  },
+  {
+   "name": "iPhone-transcriptie C (munt keuring, pippeling, geen \"repareren\" bij het eerste gebrek): 10 gebreken",
+   "text": "Dakvlak één Het Dak vertoont munt keuring over ongeveer vijf vierkante meter Daarnaast is er pippeling zichtbaar bij de dakrand ongeveer twee vierkante meter behandelen drie tegels liggen los bij de opstand vervangen De Krant is over 6 m beschadigd repareren twee lichtkoepels vertonen scheurvorming vervangen er is plooivorming in de dakbedekking over 4 m repareren de hemelwater afvoer is vervuil reinigen bij de ontluchting is het kitwerk vergaan repareren verder is er vervuiling op het hele dakvlak ongeveer 20 vierkante meter reinigen tot slot ligt er vier tegels los bij de ingang vervangen",
+   "sections": [
+    "Dakvlak 1",
+    "Dakvlak 2"
+   ],
+   "items": [
+    {
+     "component": "Mudcurling",
+     "roofSection": "Dakvlak 1",
+     "size": "5",
+     "unit": "m²"
+    },
+    {
+     "component": "Pimpling",
+     "roofSection": "Dakvlak 1",
+     "size": "2",
+     "unit": "m²",
+     "action": "Behandelen"
+    },
+    {
+     "component": "Tegels",
+     "roofSection": "Dakvlak 1",
+     "count": "3",
+     "action": "Vervangen"
+    },
+    {
+     "category": "Dakranden / opgaand werk",
+     "component": "Randafwerkingsprofielen",
+     "roofSection": "Dakvlak 1",
+     "size": "6",
+     "unit": "m¹",
+     "action": "Repareren"
+    },
+    {
+     "component": "Lichtkoepels",
+     "roofSection": "Dakvlak 1",
+     "count": "2",
+     "action": "Vervangen"
+    },
+    {
+     "component": "Plooivorming",
+     "roofSection": "Dakvlak 1",
+     "size": "4",
+     "unit": "m¹",
+     "action": "Repareren"
+    },
+    {
+     "component": "Hemelwaterafvoeren",
+     "roofSection": "Dakvlak 1",
+     "action": "Reinigen"
+    },
+    {
+     "component": "Vloeibare afdichting / kitwerk",
+     "roofSection": "Dakvlak 1",
+     "action": "Repareren"
+    },
+    {
+     "component": "Vervuiling",
+     "roofSection": "Dakvlak 1",
+     "size": "20",
+     "unit": "m²",
+     "action": "Reinigen"
+    },
+    {
+     "component": "Tegels",
+     "roofSection": "Dakvlak 1",
+     "count": "4",
+     "action": "Vervangen"
+    }
+   ]
+  },
+  {
+   "name": "spraakfout \"munt keuring\" is Mudcurling",
+   "text": "het dak vertoont munt keuring over ongeveer vijf vierkante meter",
+   "items": [
+    {
+     "component": "Mudcurling",
+     "size": "5",
+     "unit": "m²"
+    }
+   ]
+  },
+  {
+   "name": "spraakfout \"mond keuring\" is Mudcurling",
+   "text": "het dak vertoont mond keuring over ongeveer vijf vierkante meter",
+   "items": [
+    {
+     "component": "Mudcurling",
+     "size": "5",
+     "unit": "m²"
+    }
+   ]
+  },
+  {
+   "name": "spraakfout \"pippeling\" is Pimpling",
+   "text": "er is pippeling zichtbaar",
+   "items": [
+    {
+     "component": "Pimpling"
+    }
+   ]
+  },
+  {
+   "name": "\"de krant\" is de dakrand mét maat of gebrek",
+   "text": "De Krant is over 6 m beschadigd",
+   "items": [
+    {
+     "category": "Dakranden / opgaand werk",
+     "component": "Randafwerkingsprofielen",
+     "size": "6",
+     "unit": "m¹"
+    }
+   ]
+  },
+  {
+   "name": "\"de krant\" zonder maat of gebrek is gewoon een krant",
+   "text": "de krant ligt op tafel",
+   "items": [
+    {
+     "component": ""
+    }
+   ]
+  },
+  {
+   "name": "na een maat begint een nieuw gebrek als er een ander onderdeel volgt (geen actiewoord, geen verbindingswoord)",
+   "text": "de lichtkoepel is gescheurd 2 vierkante meter de afvoer is verstopt 3 m de tegels liggen los",
+   "items": [
+    {
+     "component": "Lichtkoepels"
+    },
+    {
+     "component": "Hemelwaterafvoeren"
+    },
+    {
+     "component": "Tegels"
+    }
+   ]
+  },
+  {
+   "name": "Android: \"klant\" is geen dakrand zonder maat of gebrek",
+   "text": "De klant is tevreden en wil een offerte",
+   "items": [
+    {
+     "component": ""
+    }
+   ]
+  },
+  {
+   "name": "actiestammen: rein, reinig, vervang, repareer, behandel, controleer",
+   "text": "de afvoer is verstopt rein de lichtkoepel is gescheurd vervang",
+   "items": [
+    {
+     "component": "Hemelwaterafvoeren",
+     "action": "Reinigen"
+    },
+    {
+     "component": "Lichtkoepels",
+     "action": "Vervangen"
+    }
+   ]
+  },
+  {
+   "name": "klankmatig: \"gescheurt\", \"lichtkoepl\", \"plooivormink\"",
+   "text": "de lichtkoepl is gescheurt vervang",
+   "items": [
+    {
+     "component": "Lichtkoepels",
+     "action": "Vervangen"
+    }
+   ]
+  },
+  {
+   "name": "\"dakvlak\" zonder nummer of naam is geen nieuw dakvlak",
+   "text": "Op het hele dakvlak ongeveer 20 vierkante meter vervuiling reinigen",
+   "items": [
+    {
+     "component": "Vervuiling",
+     "roofSection": "",
+     "size": "20",
+     "unit": "m²",
+     "action": "Reinigen"
+    }
+   ]
+  },
+  {
+   "name": "dakvlak noord wel",
+   "text": "Dakvlak noord de afvoer is verstopt reinigen",
+   "items": [
+    {
+     "component": "Hemelwaterafvoeren",
+     "roofSection": "Dakvlak Noord",
+     "action": "Reinigen"
+    }
+   ]
+  },
+  {
+   "name": "actie scheidt gebreken, ook zonder leestekens: vervuiling reinigen / vier tegels vervangen",
+   "text": "vervuiling op het dak ongeveer 8 vierkante meter reinigen vier tegels liggen los vervangen",
+   "items": [
+    {
+     "component": "Vervuiling",
+     "size": "8",
+     "action": "Reinigen"
+    },
+    {
+     "component": "Tegels",
+     "count": "4",
+     "action": "Vervangen"
+    }
+   ]
+  },
+  {
+   "name": "één zin over twee onderdelen wordt twee gebreken (synoniemen stoeptegels, boeideel)",
+   "text": "De stoeptegels liggen los en het boeideel is beschadigd.",
+   "items": [
+    {
+     "category": "Ballast",
+     "component": "Tegels"
+    },
+    {
+     "category": "Dakranden / opgaand werk",
+     "component": "Randafwerkingsprofielen"
+    }
+   ]
+  },
+  {
+   "name": "twee keer hetzelfde gebrek wordt één gebrek",
+   "text": "De pluvia-afvoer is lek. Later nog gezien: de pluvia-afvoer is lek.",
+   "items": [
+    {
+     "component": "Hemelwaterafvoeren",
+     "defect": "De pluvia-afvoer is lek"
+    }
+   ]
+  },
+  {
+   "name": "losse maat hoort bij vorig gebrek, één gebrek blijft één",
+   "text": "Plooivorming in de dakbedekking. Twaalf vierkante meter. Icopal.",
+   "items": [
+    {
+     "component": "Plooivorming",
+     "size": "12"
+    }
+   ]
+  },
+  {
+   "name": "extra: dakvlak twee + lichtkoepel met maat",
+   "text": "Ik zie bij dakvlak twee een scheur in de lichtkoepel van 1 bij 1 meter",
+   "sections": [
+    "Dakvlak 1",
+    "Dakvlak 2"
+   ],
+   "items": [
+    {
+     "component": "Lichtkoepels",
+     "roofSection": "Dakvlak 2",
+     "size": "1",
+     "unit": "m"
+    }
+   ]
+  },
+  {
+   "name": "extra: Android met leestekens",
+   "text": "Dakvlak 1. De lichtkoepel is gebarsten. De afvoer is verstopt, reinigen.",
+   "sections": [
+    "Dakvlak 1"
+   ],
+   "items": [
+    {
+     "component": "Lichtkoepels",
+     "roofSection": "Dakvlak 1"
+    },
+    {
+     "component": "Hemelwaterafvoeren",
+     "action": "Reinigen"
+    }
+   ]
+  },
+  {
+   "name": "extra: plooivorming oppervlakte",
+   "text": "plooivorming van twaalf vierkante meter bij de bitumen",
+   "items": [
+    {
+     "component": "Plooivorming",
+     "category": "Dakvlak plat",
+     "size": "12",
+     "unit": "m²"
+    }
+   ]
+  },
+  {
+   "name": "extra: grind vervuild",
+   "text": "het grind is vervuild",
+   "items": [
+    {
+     "component": "Grind",
+     "category": "Ballast"
+    }
+   ]
+  },
+  {
+   "name": "extra: dakrandkap losgeraakt",
+   "text": "de dakrandkap is losgeraakt over drie meter vervangen",
+   "items": [
+    {
+     "component": "Randafwerkingsprofielen",
+     "defect": "De dakrandkap is losgeraakt",
+     "size": "3",
+     "unit": "m¹",
+     "action": "Vervangen"
+    }
+   ]
+  },
+  {
+   "name": "extra: monotrim beschadigd",
+   "text": "de monotrim is beschadigd",
+   "items": [
+    {
+     "component": "Randafwerkingsprofielen",
+     "defect": "De monotrim is beschadigd"
+    }
+   ]
+  },
+  {
+   "name": "extra: water blijft staan",
+   "text": "water blijft staan op het dak ongeveer 10 vierkante meter",
+   "items": [
+    {
+     "component": "Wateraccumulatie / waterhuishouding",
+     "size": "10",
+     "unit": "m²"
+    }
+   ]
+  },
+  {
+   "name": "extra: afschot onvoldoende",
+   "text": "het afschot is onvoldoende",
+   "items": [
+    {
+     "component": "Wateraccumulatie / waterhuishouding",
+     "defect": "Het afschot van het dak is onvoldoende"
+    }
+   ]
+  },
+  {
+   "name": "extra: loodslabben scheuren",
+   "text": "de loodslabben scheuren over 5 meter",
+   "items": [
+    {
+     "category": "Loodslabben / loodvervanger",
+     "size": "5",
+     "unit": "m¹"
+    }
+   ]
+  },
+  {
+   "name": "extra: noodoverlopen ontbreken",
+   "text": "twee noodoverlopen ontbreken",
+   "items": [
+    {
+     "component": "Noodoverlopen",
+     "count": "2"
+    }
+   ]
+  },
+  {
+   "name": "extra: rookgasdoorvoer gecorrodeerd",
+   "text": "de rookgasdoorvoer is gecorrodeerd",
+   "items": [
+    {
+     "component": "Rookgasdoorvoeren"
+    }
+   ]
+  },
+  {
+   "name": "extra: lichtstraat lekt",
+   "text": "lichtstraat lekt 3 bij 2 meter vervangen",
+   "items": [
+    {
+     "component": "Lichtstraten",
+     "size": "3",
+     "unit": "m",
+     "action": "Vervangen"
+    }
+   ]
+  },
+  {
+   "name": "extra: afvoer verstopt controleren",
+   "text": "de afvoer is verstopt controleren",
+   "items": [
+    {
+     "component": "Hemelwaterafvoeren",
+     "defect": "De afvoer is verstopt",
+     "action": "Controleren"
+    }
+   ]
+  },
+  {
+   "name": "extra: ontluchting en ventilator",
+   "text": "de ontluchting is verstopt vervang de ventilator is lek reinig",
+   "items": [
+    {
+     "component": "Ontluchtingen",
+     "action": "Vervangen"
+    },
+    {
+     "component": "Ventilatoren",
+     "action": "Reinigen"
+    }
+   ]
+  },
+  {
+   "name": "extra: tegels koud",
+   "text": "de tegels staan koud op het dak",
+   "items": [
+    {
+     "component": "Tegels",
+     "defect": "De aanwezige tegels staan koud op het dak"
+    }
+   ]
+  },
+  {
+   "name": "extra: mudcurling met actie",
+   "text": "mat curling over drie vierkante meter behandelen",
+   "items": [
+    {
+     "component": "Mudcurling",
+     "size": "3",
+     "unit": "m²",
+     "action": "Behandelen"
+    }
+   ]
+  },
+  {
+   "name": "extra: kitwerk vergaan",
+   "text": "het kitwerk is vergaan over vier meter repareren",
+   "items": [
+    {
+     "component": "Vloeibare afdichting / kitwerk",
+     "size": "4",
+     "unit": "m¹",
+     "action": "Repareren"
+    }
+   ]
+  },
+  {
+   "name": "moeilijk: scheur zonder onderdeel -> onderdeel leeg (niet gokken)",
+   "text": "er zit een scheur in de dakbedekking van ongeveer twee meter",
+   "items": [
+    {
+     "component": "",
+     "defect": "",
+     "size": "2"
+    }
+   ]
+  },
+  {
+   "name": "moeilijk: dak lekt bij de schoorsteen",
+   "text": "het dak lekt bij de schoorsteen",
+   "items": [
+    {
+     "component": "Schoorstenen / verzameldoorvoeren"
+    }
+   ]
+  },
+  {
+   "name": "moeilijk: afvoer zit vol bladeren -> geen gebrek gokken",
+   "text": "de afvoer zit vol bladeren",
+   "items": [
+    {
+     "component": "Hemelwaterafvoeren",
+     "defect": ""
+    }
+   ]
+  },
+  {
+   "name": "moeilijk: lichtkoepels kapot -> geen gebrek gokken",
+   "text": "twee lichtkoepels zijn kapot",
+   "items": [
+    {
+     "component": "Lichtkoepels",
+     "count": "2",
+     "defect": "",
+     "check": [
+      "defect"
+     ],
+     "candidates": {
+      "defect": [
+       "De lichtkoepel is gebroken of vervormd"
+      ]
+     },
+     "sure": [
+      "component"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "moeilijk: tegels glad (deel van een zin) -> geen gebrek gokken",
+   "text": "de tegels zijn glad",
+   "items": [
+    {
+     "component": "Tegels",
+     "defect": "",
+     "check": [
+      "defect"
+     ],
+     "candidates": {
+      "defect": [
+       "De aanwezige tegels zijn glad door vervuiling"
+      ]
+     },
+     "sure": [
+      "component"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "moeilijk: bitumen baan gescheurd zonder onderdeel",
+   "text": "de bitumen baan is gescheurd",
+   "items": [
+    {
+     "component": "",
+     "defect": ""
+    }
+   ]
+  },
+  {
+   "name": "moeilijk: alleen 'scheur'",
+   "text": "scheur",
+   "items": [
+    {
+     "component": "",
+     "defect": ""
+    }
+   ]
+  },
+  {
+   "name": "moeilijk: kozijnen rot",
+   "text": "de kozijnen zijn rot",
+   "items": [
+    {
+     "component": "",
+     "defect": ""
+    }
+   ]
+  },
+  {
+   "name": "moeilijk: kitwerk bij de lichtkoepel",
+   "text": "het kitwerk bij de lichtkoepel is vergaan",
+   "items": [
+    {
+     "component": "Vloeibare afdichting / kitwerk"
+    }
+   ]
+  },
+  {
+   "name": "moeilijk: blaasvorming 80 bij 60 cm",
+   "text": "blaasvorming van 80 bij 60 centimeter",
+   "items": [
+    {
+     "size": "80",
+     "width": "60",
+     "unit": "cm"
+    }
+   ]
+  },
+  {
+   "name": "moeilijk: gewone zin zonder onderdeel",
+   "text": "ik heb vandaag een mooie dag gehad op het dak",
+   "items": [
+    {
+     "component": ""
+    }
+   ]
+  },
+  {
+   "name": "moeilijk: actie zonder onderdeel",
+   "text": "vervangen",
+   "items": [
+    {
+     "component": "",
+     "action": "Vervangen"
+    }
+   ]
+  },
+  {
+   "name": "moeilijk: behandelen is een actie uit de lijst",
+   "text": "de dakrand is beschadigd behandelen",
+   "items": [
+    {
+     "component": "Randafwerkingsprofielen",
+     "action": "Behandelen"
+    }
+   ]
+  },
+  {
+   "name": "moeilijk: 'hoogste punt' is geen onderdeel",
+   "text": "het hoogste punt van het dak ligt bij de afvoer ongeveer vier meter",
+   "items": [
+    {
+     "component": "Hemelwaterafvoeren"
+    }
+   ]
+  },
+  {
+   "name": "zekerheid: 'lek' past op twee afvoer-gebreken -> kandidaten, niets invullen",
+   "text": "de afvoer is lek",
+   "items": [
+    {
+     "component": "Hemelwaterafvoeren",
+     "defect": "",
+     "sure": [
+      "component"
+     ],
+     "check": [
+      "defect"
+     ],
+     "candidates": {
+      "defect": [
+       "De pluvia-afvoer is lek",
+       "De aansluiting van de afvoer is gescheurd of lek"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "zekerheid: Blaasvorming zonder context -> onderdeel onzeker, beide categorieën als kandidaat",
+   "text": "blaasvorming",
+   "items": [
+    {
+     "component": "",
+     "check": [
+      "component"
+     ],
+     "candidates": {
+      "component": [
+       "Blaasvorming"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "zekerheid: eenduidig gebrek is zeker",
+   "text": "de lichtkoepel vertoont scheurvorming",
+   "items": [
+    {
+     "component": "Lichtkoepels",
+     "defect": "De lichtkoepel vertoont scheurvorming",
+     "sure": [
+      "component",
+      "defect"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "zekerheid: onderdeel alleen afgeleid uit gebrekwoorden is onzeker",
+   "text": "er zit vocht onder de bedekking en de randen laten los",
+   "items": [
+    {
+     "check": [
+      "component"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "bron: elk gebrek toont zijn stuk tekst",
+   "text": "de tegels liggen los vervangen de afvoer is verstopt reinigen",
+   "items": [
+    {
+     "component": "Tegels",
+     "source": "tegels liggen los"
+    },
+    {
+     "component": "Hemelwaterafvoeren",
+     "source": "afvoer is verstopt"
+    }
+   ]
+  },
+  {
+   "name": "actie alleen uit de lijst: onbekende actie wordt geen gok",
+   "text": "adviseer isolatie toe te brengen op de dakrand",
+   "items": [
+    {
+     "component": "Randafwerkingsprofielen",
+     "action": "",
+     "candidates": {
+      "action": [
+       "Anders"
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "projects": [
+  {
+   "text": "Nieuw project voor VVV E de Linde Kerkstraat 12 in Purmerend contactpersoon Peter de Vries 0612345678 400 vierkante meter",
+   "want": {
+    "name": "VvE De Linde",
+    "address": "Kerkstraat 12",
+    "city": "Purmerend",
+    "contact": "Peter de Vries",
+    "phone": "06 12 34 56 78",
+    "area": "400"
+   }
+  },
+  {
+   "text": "Nieuw project voor v.v.e. Zonnehof Dorpsweg 7a in Edam bitumen 250 vierkante meter",
+   "want": {
+    "name": "VvE Zonnehof",
+    "address": "Dorpsweg 7a",
+    "city": "Edam",
+    "roofType": "Bitumen",
+    "area": "250"
+   }
+  },
+  {
+   "text": "project voor V V E Waterlinie Parklaan 3 te Zaandam telefoon 06-87654321 pannen",
+   "want": {
+    "name": "VvE Waterlinie",
+    "address": "Parklaan 3",
+    "city": "Zaandam",
+    "phone": "06 87 65 43 21",
+    "roofType": "Pannendak"
+   }
+  },
+  {
+   "text": "Nieuw project voor VV de Linde Kerkstraat 12 in Purmerend",
+   "want": {
+    "name": "VvE De Linde",
+    "address": "Kerkstraat 12",
+    "city": "Purmerend"
+   }
+  },
+  {
+   "text": "Nieuw project voor VVE Zonnehof Dorpsweg 7a in Edam",
+   "want": {
+    "name": "VvE Zonnehof",
+    "address": "Dorpsweg 7a"
+   }
+  },
+  {
+   "text": "Nieuw project voor VvE De Linde Kerkstraat 12 in Purmerend RGS nummer 123456 400 vierkante meter",
+   "want": {
+    "name": "VvE De Linde",
+    "address": "Kerkstraat 12",
+    "rgsReference": "123456",
+    "area": "400"
+   }
+  },
+  {
+   "text": "project voor VvE Zon Dorpsweg 7 in Edam RGS+ nummer 12-345 contactpersoon Peter de Vries",
+   "want": {
+    "rgsReference": "12-345",
+    "contact": "Peter de Vries"
+   }
+  },
+  {
+   "text": "Nieuw project voor VvE De Linde Kerkstraat 12 in Purmerend RGS objectnaam Blok A Noord contactpersoon Peter de Vries",
+   "want": {
+    "name": "VvE De Linde",
+    "rgsReference": "Blok A Noord",
+    "contact": "Peter de Vries"
+   }
+  },
+  {
+   "text": "project voor VvE Zon Dorpsweg 7 in Edam RGS+ objectnaam Zonnehof, TPO dak 300 vierkante meter",
+   "want": {
+    "rgsReference": "Zonnehof",
+    "roofType": "TPO",
+    "area": "300"
+   }
+  },
+  {
+   "text": "Voor VvE Eik Dorpsweg 9 in Edam groendak",
+   "want": {
+    "roofType": "Groendak"
+   }
+  },
+  {
+   "text": "Voor VvE Eik Dorpsweg 9 in Edam leien",
+   "want": {
+    "roofType": "Leien"
+   }
+  },
+  {
+   "text": "Voor VvE Eik Dorpsweg 9 in Edam zinken dak",
+   "want": {
+    "roofType": "Zink"
+   }
+  },
+  {
+   "text": "Voor VvE Eik Dorpsweg 9 in Edam plat dak",
+   "want": {
+    "roofType": ""
+   }
+  },
+  {
+   "text": "Voor basisschool de regenboog Julianaplein 21 in Hoorn EPDM",
+   "want": {
+    "name": "Basisschool De Regenboog",
+    "address": "Julianaplein 21",
+    "city": "Hoorn",
+    "roofType": "EPDM"
+   }
+  },
+  {
+   "text": "Nieuw project voor Stichting De Zonnebloem Zonnelaan 4 in Hoorn contactpersoon Jan Bakker 0201234567 bitumen 300 vierkante meter",
+   "want": {
+    "name": "Stichting De Zonnebloem",
+    "address": "Zonnelaan 4",
+    "city": "Hoorn",
+    "contact": "Jan Bakker",
+    "phone": "020 123 45 67",
+    "roofType": "Bitumen",
+    "area": "300"
+   }
+  },
+  {
+   "text": "VvE Vrijheid Kerklaan 10 te Amsterdam TPO dak 500 vierkante meter RGS objectnaam Blok B",
+   "want": {
+    "name": "VvE Vrijheid",
+    "address": "Kerklaan 10",
+    "city": "Amsterdam",
+    "roofType": "TPO",
+    "area": "500",
+    "rgsReference": "Blok B"
+   }
+  },
+  {
+   "text": "Nieuw project voor Bakkerij Smit Havenstraat 3 in Volendam EPDM",
+   "want": {
+    "name": "Bakkerij Smit",
+    "address": "Havenstraat 3",
+    "city": "Volendam",
+    "roofType": "EPDM"
+   }
+  },
+  {
+   "text": "Nieuw project voor Stichting van Gogh en Zonen in Hoorn bitumen",
+   "want": {
+    "name": "Stichting van Gogh en Zonen",
+    "city": "Hoorn",
+    "roofType": "Bitumen"
+   }
+  },
+  {
+   "text": "Nieuw project voor Bakkerij Smit en Zn Havenstraat 3 in Volendam",
+   "want": {
+    "name": "Bakkerij Smit en Zn",
+    "address": "Havenstraat 3"
+   }
+  }
+ ]
+}

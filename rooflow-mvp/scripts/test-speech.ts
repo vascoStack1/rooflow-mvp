@@ -17,7 +17,7 @@ const cases: Case[] = [
     text: 'De pluvia-afvoer is lek. VvE Waterland 5 Purmerend. Op combinatie dak komt onvoldoende afschot, adviseer isolatie toe te brengen afschot zodat beter toeloopt, hoogste punt laagste punt 2 cm. Maat genoemd: 0,1 m¹.',
     items: [
       { component: 'Hemelwaterafvoeren', defect: 'De pluvia-afvoer is lek', noteNot: ['Waterland', 'Purmerend'] },
-      { component: 'Wateraccumulatie / waterhuishouding', defect: 'Het afschot van het dak is onvoldoende', action: 'Anders', noteHas: ['2 cm', 'Afschot aanbrengen'], noteNot: ['Waterland', 'Purmerend', 'toeloopt'] },
+      { component: 'Wateraccumulatie / waterhuishouding', defect: 'Het afschot van het dak is onvoldoende', action: '', noteHas: ['2 cm', 'Afschot aanbrengen'], noteNot: ['Waterland', 'Purmerend', 'toeloopt'] },
     ],
     skipped: ['VvE Waterland 5 Purmerend.'],
   },

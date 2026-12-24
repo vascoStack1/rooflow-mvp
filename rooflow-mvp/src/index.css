@@ -2243,3 +2243,15 @@ button.project-defect b { grid-column: 2; }
 .defect-row.clickable:focus-visible, button.project-defect:focus-visible { outline: 2px solid var(--primary-2); outline-offset: 2px; }
 .edit-photo { display: flex; margin-bottom: 14px; }
 .edit-photo .office-thumb { width: 96px; height: 96px; border-radius: 14px; }
+
+/* Onzekere velden van de spraakherkenning, bron en opnieuw herkennen */
+.choice-section.is-uncertain { background: var(--warning-soft); border: 2px solid var(--warning); }
+.field-check { margin-left: 8px; padding: 1px 8px; color: var(--text); font-size: 12px; font-weight: 700; background: var(--warning); border-radius: 10px; }
+.choice-title .field-check { color: var(--text); }
+.candidate-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 4px; }
+.candidate-chips .chip.candidate { text-align: left; background: var(--surface); }
+.candidate-chips .chip small { color: var(--muted-text); font-weight: 500; }
+.source-line { margin: -4px 0 8px; color: var(--muted-text); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.transcript-details { margin: 8px 0 12px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--bg-soft); border-radius: 12px; }
+.transcript-details summary { color: var(--primary-2); font-weight: 700; cursor: pointer; }
+.transcript-details textarea { width: 100%; margin: 10px 0; }

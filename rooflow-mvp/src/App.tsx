@@ -4,7 +4,7 @@ import { supabase, supabaseConfigured } from './lib/supabase'
 import gebrekenData from './data/gebreken.json'
 import * as db from './lib/db'
 import { compactText, type ListItem } from './lib/recognize'
-import { mergeTranscript, termScore, canonicalSection, ROOF_TYPES, codesFor, withCodes, EMPTY_PROJECT_DRAFT, parseProjectSpeech, type ProjectDraft, parseSpeechMulti, NUM_WORDS, NUM_WORD_PATTERN, type Recognition, ACTIONS, CATEGORIES, EMPTY_DRAFT, LISTS, MATERIAL_ITEMS, BRAND_ITEMS, DEFAULT_CATEGORY, applyLists, afmetingOf, isCountable, categoryOf, componentOf, defaultLists, fmtNum, parseSpeech, unitForKind, type Afmeting, type CategoryData, type ComponentData, type Draft, type ListCategory, type ListsData, type ParsedSpeech } from './lib/speech'
+import { CONFIDENCE_THRESHOLD, mergeTranscript, termScore, canonicalSection, ROOF_TYPES, codesFor, withCodes, EMPTY_PROJECT_DRAFT, parseProjectSpeech, type ProjectDraft, parseSpeechMulti, NUM_WORDS, NUM_WORD_PATTERN, type Recognition, ACTIONS, CATEGORIES, EMPTY_DRAFT, LISTS, MATERIAL_ITEMS, BRAND_ITEMS, DEFAULT_CATEGORY, applyLists, afmetingOf, isCountable, categoryOf, componentOf, defaultLists, fmtNum, parseSpeech, unitForKind, type Afmeting, type CategoryData, type ComponentData, type Draft, type ListCategory, type ListsData, type ParsedSpeech } from './lib/speech'
 import { addDays, deleteAppointment, getAppointments, isoWeekNumber, parseISODate, saveAppointment, startOfWeek, toISODate, type Appointment } from './agendaService'
 
 type Screen =
@@ -782,6 +782,30 @@ function withComponent(draft: Draft, component: string): Draft {
   return { ...draft, component, defect: '', unit: fits ? draft.unit : unitForKind(kind), size: fits ? draft.size : '', width: kind === 'lxb' && fits ? draft.width : '' }
 }
 
+type Hints = { confidence: ParsedSpeech['confidence']; candidates: ParsedSpeech['candidates']; source: string }
+const NO_HINTS: Hints = { confidence: {}, candidates: {}, source: '' }
+const HintsContext = createContext<Hints>(NO_HINTS)
+/** A field the parser was not sure about and that is still empty: yellow, "Controleer", the best candidates as chips */
+function useUncertain(field: 'component' | 'defect' | 'action', value: string) {
+  const hints = useContext(HintsContext)
+  const confidence = hints.confidence[field]
+  const uncertain = confidence !== undefined && confidence < CONFIDENCE_THRESHOLD && !value
+  return { uncertain, candidates: uncertain ? hints.candidates[field] ?? [] : [] }
+}
+const CheckTag = () => <span className="field-check" role="status">Controleer</span>
+function CandidateChips({ candidates, onPick }: { candidates: { value: string; label: string; category?: string }[]; onPick: (candidate: { value: string; label: string; category?: string }) => void }) {
+  if (!candidates.length) return <div className="field-note">Geen suggesties: kies zelf.</div>
+  return (
+    <div className="candidate-chips" aria-label="Suggesties">
+      {candidates.map((candidate) => (
+        <button type="button" className="chip candidate" key={`${candidate.category ?? ''}|${candidate.value}`} onClick={() => onPick(candidate)}>
+          {candidate.label}{candidate.category ? <small> · {candidate.category}</small> : null}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 type PickProps = { draft: Draft; onChange: (draft: Draft) => void; ctx: FieldCtx }
 
 // Required fields of a defect. On the check screens the empty ones are marked red with "Verplicht".
@@ -853,9 +877,11 @@ function CategoryPick({ draft, onChange }: Omit<PickProps, 'ctx'>) {
 
 function ComponentPick({ draft, onChange }: Omit<PickProps, 'ctx'>) {
   const missing = useMissing('component')
+  const { uncertain, candidates } = useUncertain('component', draft.component)
   return (
-    <div className={`choice-section ${missing ? 'is-missing' : ''}`} data-missing={missing || undefined}>
-      <div className="choice-title"><Icon name="building" size={19} /> Onderdeel <span>*</span>{missing && <RequiredTag />}</div>
+    <div className={`choice-section ${uncertain ? 'is-uncertain' : missing ? 'is-missing' : ''}`} data-missing={missing || undefined}>
+      <div className="choice-title"><Icon name="building" size={19} /> Onderdeel <span>*</span>{uncertain ? <CheckTag /> : missing && <RequiredTag />}</div>
+      {uncertain && <CandidateChips candidates={candidates} onPick={(candidate) => onChange(withComponent(candidate.category ? withCategory(draft, candidate.category) : draft, candidate.value))} />}
       <ChipGroup options={categoryOf(draft.category).onderdelen.map((item) => item.label)} value={draft.component} onChange={(component) => onChange(withComponent(draft, component))} />
     </div>
   )
@@ -867,9 +893,11 @@ function DefectPick({ draft, onChange, ctx }: PickProps) {
   const isOwnText = Boolean(draft.defect) && !options.includes(draft.defect)
   const showInput = isOwnText || (other && !options.includes(draft.defect))
   const missing = useMissing('defect')
+  const { uncertain, candidates } = useUncertain('defect', draft.defect)
   return (
-    <div className={`choice-section ${missing ? 'is-missing' : ''}`} data-missing={missing || undefined}>
-      <label className="choice-title" htmlFor="draft-defect"><Icon name="warning" size={19} /> Gebrek <span>*</span>{missing && <RequiredTag />}</label>
+    <div className={`choice-section ${uncertain && draft.component ? 'is-uncertain' : missing ? 'is-missing' : ''}`} data-missing={missing || undefined}>
+      <label className="choice-title" htmlFor="draft-defect"><Icon name="warning" size={19} /> Gebrek <span>*</span>{uncertain && draft.component ? <CheckTag /> : missing && <RequiredTag />}</label>
+      {uncertain && draft.component && <CandidateChips candidates={candidates} onPick={(candidate) => onChange({ ...draft, defect: candidate.value })} />}
       {ctx.unknownType && !draft.defect && (
         <div className="unknown-type" role="alert">
           <strong>Onbekend type: ‘{ctx.unknownType}’</strong>
@@ -909,9 +937,11 @@ function DefectPick({ draft, onChange, ctx }: PickProps) {
 }
 
 function ActionPick({ draft, onChange }: Omit<PickProps, 'ctx'>) {
+  const { uncertain, candidates } = useUncertain('action', draft.action)
   return (
-    <div className="choice-section">
-      <div className="choice-title">Actie</div>
+    <div className={`choice-section ${uncertain ? 'is-uncertain' : ''}`}>
+      <div className="choice-title">Actie{uncertain && <CheckTag />}</div>
+      {uncertain && <CandidateChips candidates={candidates} onPick={(candidate) => onChange({ ...draft, action: candidate.value })} />}
       <ChipGroup options={ACTIONS} value={draft.action} onChange={(action) => onChange({ ...draft, action })} />
     </div>
   )
@@ -1042,8 +1072,9 @@ function CountField({ draft, onChange }: Omit<PickProps, 'ctx'>) {
   )
 }
 
-function DraftFields({ draft, onChange, ctx, mark = false, hidePhoto = false }: PickProps & { mark?: boolean; hidePhoto?: boolean }) {
+function DraftFields({ draft, onChange, ctx, mark = false, hidePhoto = false, hints = NO_HINTS }: PickProps & { mark?: boolean; hidePhoto?: boolean; hints?: Hints }) {
   return (
+    <HintsContext.Provider value={hints}>
     <MissingContext.Provider value={mark ? missingKeys(draft) : []}>
       <SectionPick draft={draft} onChange={onChange} ctx={ctx} />
       <CategoryPick draft={draft} onChange={onChange} />
@@ -1059,6 +1090,7 @@ function DraftFields({ draft, onChange, ctx, mark = false, hidePhoto = false }: 
       </div>
       {!hidePhoto && <PhotoField ctx={ctx} />}
     </MissingContext.Provider>
+    </HintsContext.Provider>
   )
 }
 
@@ -1833,11 +1865,14 @@ function App() {
   const [weekOffset, setWeekOffset] = useState(0)
   const [editor, setEditor] = useState<EditorInit | null>(null)
   const [voiceMode, setVoiceMode] = useState<'defect' | 'project'>('defect')
+  const voiceModeRef = useRef<'defect' | 'project'>('defect')
+  voiceModeRef.current = voiceMode
   const [lists, setLists] = useState<ListsData>(() => LISTS)
   const [listsCustom, setListsCustom] = useState(false)
   const [recognized, setRecognized] = useState<Recognition[]>([])
   // One recording with several defects: each one is checked, edited and removed on its own
-  type BatchItem = { id: string; draft: Draft; unknownType: string; recognized: Recognition[] }
+  // What the parser was (not) sure about: confidence, candidates (chips) and the piece of text each defect came from
+  type BatchItem = { id: string; draft: Draft; unknownType: string; recognized: Recognition[]; hints: Hints }
   const [batch, setBatch] = useState<BatchItem[]>([])
   // Start of an inspection from the home screen: which flow, which project, which roof section
   const [pick, setPick] = useState<{ target: Screen; projectId: string | null; section: string } | null>(null)
@@ -2465,6 +2500,10 @@ function App() {
     timerRef.current = null
   }
 
+  // Why and after how many seconds the last recording stopped (goes to the speech log)
+  const stopInfoRef = useRef<{ reason: string; seconds: number }>({ reason: '', seconds: 0 })
+  const recordingStartedRef = useRef(0)
+  const noteStop = (reason: string) => { stopInfoRef.current = { reason, seconds: recordingStartedRef.current ? (Date.now() - recordingStartedRef.current) / 1000 : 0 } }
   const startWatchRef = useRef<number | null>(null)
   const restartTimerRef = useRef<number | null>(null)
   const failedStartsRef = useRef(0)
@@ -2487,6 +2526,9 @@ function App() {
 
   // Stops the recording after a problem and shows the real reason (error bar and note under the button)
   const failRecording = (message: string) => {
+    noteStop(`fout: ${message.slice(0, 160)}`)
+    // A recording that stopped by itself is logged too, with the text so far and the reason
+    void db.logSpeech({ mode: voiceModeRef.current, raw: joinText(committedRef.current, sessionRef.current), alternatives: altLogRef.current, count: 0, email: session?.email ?? '', result: [], stopReason: stopInfoRef.current.reason, seconds: stopInfoRef.current.seconds })
     isRecordingRef.current = false
     clearStartWatch()
     void holdScreen(false)
@@ -2574,6 +2616,7 @@ function App() {
   }
 
   const cancelRecording = () => {
+    if (isRecordingRef.current) noteStop('scherm verlaten')
     isRecordingRef.current = false
     clearStartWatch()
     void holdScreen(false)
@@ -2592,6 +2635,7 @@ function App() {
       return
     }
     if (isRecordingRef.current) {
+      noteStop('gebruiker')
       flushAlternatives()
       const text = joinText(committedRef.current, sessionRef.current)
       isRecordingRef.current = false
@@ -2616,6 +2660,8 @@ function App() {
     sessionRef.current = ''
     altLogRef.current = []
     lastAltRef.current = []
+    recordingStartedRef.current = Date.now()
+    stopInfoRef.current = { reason: '', seconds: 0 }
     failedStartsRef.current = 0
     networkErrorsRef.current = 0
     sessionStartedAtRef.current = 0
@@ -2726,6 +2772,31 @@ function App() {
     resetDraft()
     navigate('d-office')
     showToast(`${created.length} gebreken opgeslagen`)
+  }
+
+  // Fills the check screen from the transcript (also used by "Opnieuw herkennen" after the text was changed by hand)
+  const [singleHints, setSingleHints] = useState<Hints>(NO_HINTS)
+  const fillFromTranscript = (text: string, toCheck: boolean) => {
+    const multi = parseSpeechMulti(text, sectionNames, speechContext)
+    // What did this device make of it? (office reads the log; see supabase/speech-logs.sql)
+    void db.logSpeech({ mode: 'defect', raw: text, alternatives: altLogRef.current, count: multi.items.length, email: session?.email ?? '', stopReason: stopInfoRef.current.reason, seconds: stopInfoRef.current.seconds, result: multi.items.map((item) => ({ onderdeel: item.component, gebrek: item.defect || item.unknownType, actie: item.action, aantal: item.count, maat: item.size ? `${item.size}${item.width ? ` x ${item.width}` : ''} ${item.unit}` : '', dakvlak: item.roofSection, zekerheid: item.confidence })) })
+    const toDraft = (parsed: ParsedSpeech): BatchItem => {
+      const { unknownType: unknown, recognized: spokenNames, named: _named, confidence, candidates, source, ...fields } = parsed
+      return { id: newId(), unknownType: unknown, recognized: spokenNames, hints: { confidence, candidates, source }, draft: { ...fields, roofSection: fields.roofSection || defaultSection() } }
+    }
+    if (multi.items.length > 1) {
+      setBatch(multi.items.map(toDraft))
+      setUnknownType('')
+      setRecognized([])
+    } else {
+      const single = toDraft(multi.items[0] ?? parseSpeech('', sectionNames, { strict: true }))
+      setBatch([])
+      setUnknownType(single.unknownType)
+      setRecognized(single.recognized)
+      setSingleHints(single.hints)
+      setDraft(single.draft)
+    }
+    if (toCheck) navigate('e-check')
   }
 
   // ---- Open, change and delete a saved defect (project screen and defect list) ----
@@ -3019,6 +3090,7 @@ function App() {
           <div><span>In de wachtrij</span><strong>{sync.pending}</strong></div>
           <div><span>Mislukt</span><strong>{sync.items.filter((item) => item.error).length}</strong></div>
         </section>
+        {isOffice && db.getSpeechLogError() && <div className="login-error" role="alert">Spraaklog niet opgeslagen: {db.getSpeechLogError()} (draai supabase/speech-logs.sql)</div>}
         {sync.items.length === 0 ? (
           <div className="office-empty">Alles is gesynchroniseerd.</div>
         ) : (
@@ -3346,36 +3418,23 @@ function App() {
           <Button disabled={!transcript.trim()} onClick={() => {
             if (voiceMode === 'project') {
               const parsedProject = parseProjectSpeech(transcript)
-              void db.logSpeech({ mode: 'project', raw: transcript, alternatives: altLogRef.current, count: 1, email: session?.email ?? '', result: [parsedProject] })
+              void db.logSpeech({ mode: 'project', raw: transcript, alternatives: altLogRef.current, count: 1, email: session?.email ?? '', result: [parsedProject], stopReason: stopInfoRef.current.reason, seconds: stopInfoRef.current.seconds })
               setProjectDraft(parsedProject)
               navigate('project-check')
-            } else {
-              const multi = parseSpeechMulti(transcript, sectionNames, speechContext)
-              // What did this device make of it? (office reads the log; see supabase/speech-logs.sql)
-              void db.logSpeech({ mode: 'defect', raw: transcript, alternatives: altLogRef.current, count: multi.items.length, email: session?.email ?? '', result: multi.items.map((item) => ({ onderdeel: item.component, gebrek: item.defect || item.unknownType, actie: item.action, aantal: item.count, maat: item.size ? `${item.size}${item.width ? ` x ${item.width}` : ''} ${item.unit}` : '', dakvlak: item.roofSection })) })
-              const toDraft = (parsed: ParsedSpeech): BatchItem => {
-                const { unknownType: unknown, recognized: spokenNames, named: _named, ...fields } = parsed
-                return { id: newId(), unknownType: unknown, recognized: spokenNames, draft: { ...fields, roofSection: fields.roofSection || defaultSection() } }
-              }
-              if (multi.items.length > 1) {
-                setBatch(multi.items.map(toDraft))
-                setUnknownType('')
-                setRecognized([])
-              } else {
-                const single = toDraft(multi.items[0] ?? parseSpeech('', sectionNames))
-                setBatch([])
-                setUnknownType(single.unknownType)
-                setRecognized(single.recognized)
-                setDraft(single.draft)
-              }
-              navigate('e-check')
-            }
+            } else fillFromTranscript(transcript, true)
           }}>Velden invullen</Button>
           <Button variant="secondary" onClick={() => { setTranscript(''); setSeconds(0); navigate('e-record') }}>Opnieuw</Button>
         </div>
       </div>
     )
   } else if (screen === 'e-check' && batch.length > 0) {
+    const reRecognize = (
+      <details className="transcript-details">
+        <summary>Transcriptie bekijken of aanpassen</summary>
+        <textarea className="transcript-edit" rows={5} value={transcript} onChange={(event) => setTranscript(event.target.value)} aria-label="Transcriptie" />
+        <Button variant="secondary" icon="sparkles" disabled={!transcript.trim()} onClick={() => { if (window.confirm('Alle velden opnieuw invullen uit deze tekst? Handmatige wijzigingen in de velden gaan verloren.')) fillFromTranscript(transcript, false) }}>Opnieuw herkennen</Button>
+      </details>
+    )
     const update = (id: string, next: Draft) => setBatch((current) => current.map((item) => (item.id === id ? { ...item, draft: next } : item)))
     const missingPer = batch.map((item) => missingKeys(item.draft).length)
     const missingTotal = missingPer.reduce((sum, count) => sum + count, 0)
@@ -3399,15 +3458,24 @@ function App() {
               {item.recognized
                 .filter((found) => (found.kind === 'Merk' ? item.draft.brand : item.draft.material) === found.name && compactText(found.from) !== compactText(found.name))
                 .map((found) => <div className="recognized-note" key={found.kind}>Herkend als <strong>{found.name}</strong> (uit ‘{found.from}’)</div>)}
-              <DraftFields draft={item.draft} onChange={(next) => update(item.id, next)} ctx={itemCtx} mark />
+              {item.hints.source && <div className="source-line">Tekst: “{item.hints.source}”</div>}
+              <DraftFields draft={item.draft} onChange={(next) => update(item.id, next)} ctx={itemCtx} mark hints={item.hints} />
             </section>
           )
         })}
+        {reRecognize}
         <SaveButton missing={missingTotal} label={batch.length === 1 ? 'Bevestig' : `Bevestig alle ${batch.length}`} onSave={saveBatch} />
         <Button variant="secondary" onClick={() => navigate('e-record')}>Opnieuw</Button>
       </div>
     )
   } else if (screen === 'e-check') {
+    const reRecognize = (
+      <details className="transcript-details">
+        <summary>Transcriptie bekijken of aanpassen</summary>
+        <textarea className="transcript-edit" rows={5} value={transcript} onChange={(event) => setTranscript(event.target.value)} aria-label="Transcriptie" />
+        <Button variant="secondary" icon="sparkles" disabled={!transcript.trim()} onClick={() => { if (window.confirm('Alle velden opnieuw invullen uit deze tekst? Handmatige wijzigingen in de velden gaan verloren.')) fillFromTranscript(transcript, false) }}>Opnieuw herkennen</Button>
+      </details>
+    )
     content = (
       <div className="screen-content">
         <SectionTitle eyebrow="Controle" title="Klopt dit zo?" intro="Pas de herkende velden aan als dat nodig is." />
@@ -3415,7 +3483,9 @@ function App() {
         {recognized
           .filter((item) => (item.kind === 'Merk' ? draft.brand : draft.material) === item.name && compactText(item.from) !== compactText(item.name))
           .map((item) => <div className="recognized-note" key={item.kind}>Herkend als <strong>{item.name}</strong> (uit ‘{item.from}’)</div>)}
-        <DraftFields draft={draft} onChange={setDraft} ctx={fieldCtx} mark />
+        {singleHints.source && <div className="source-line">Tekst: “{singleHints.source}”</div>}
+        <DraftFields draft={draft} onChange={setDraft} ctx={fieldCtx} mark hints={singleHints} />
+        {reRecognize}
         <SaveButton missing={missingKeys(draft).length} label="Bevestig" onSave={() => saveDefect('spraak')} />
         <Button variant="secondary" onClick={() => navigate('e-record')}>Opnieuw</Button>
       </div>

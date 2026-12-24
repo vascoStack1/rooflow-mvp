@@ -645,23 +645,56 @@ export function pushDefects(previous: Defect[], next: Defect[]) {
 // Speech log: raw transcript + device + result, so the office can see what each phone makes of the speech
 // ---------------------------------------------------------------------------------------------
 
-export async function logSpeech(entry: { mode: 'defect' | 'project'; raw: string; alternatives: string[][]; count: number; result: unknown; email: string }): Promise<void> {
-  if (!supabase || !entry.raw.trim()) return
+let speechLogError = ''
+let speechLogWorks = false
+/** Why the last speech-log insert failed ('' = fine). Shown to the office on the sync screen. */
+export const getSpeechLogError = () => speechLogError
+
+export type SpeechLogEntry = {
+  mode: 'defect' | 'project'
+  raw: string
+  alternatives: string[][]
+  count: number
+  result: unknown
+  email: string
+  /** Why the recording stopped: gebruiker, fout: ..., scherm verlaten */
+  stopReason?: string
+  seconds?: number
+}
+
+/**
+ * Logs what a device made of the speech: raw transcript, device, mode, length, why the recording stopped and the result.
+ * Everything except the core columns is kept inside the jsonb column "result", so the table needs no extra columns.
+ * A failed insert never gets in the way of the inspector; the reason is kept (getSpeechLogError) for the office.
+ */
+export async function logSpeech(entry: SpeechLogEntry): Promise<void> {
+  if (!supabase) return
+  if (!entry.raw.trim() && !entry.stopReason) return
+  const words = entry.raw.trim() ? entry.raw.trim().split(/\s+/).length : 0
+  const row = {
+    id: uuid(),
+    mode: entry.mode,
+    source: entry.alternatives.length ? 'microfoon' : 'getypt',
+    raw_transcript: entry.raw,
+    alternatives: entry.alternatives,
+    result_count: entry.count,
+    result: { aantal: entry.count, gebreken: entry.result, reden_gestopt: entry.stopReason ?? '', duur_seconden: entry.seconds != null ? Math.round(entry.seconds) : null, lengte_tekens: entry.raw.length, aantal_woorden: words },
+    user_agent: typeof navigator === 'undefined' ? '' : navigator.userAgent,
+    user_email: entry.email,
+  }
   try {
-    // Fire and forget: a failing log must never get in the way of the inspector (no queue, no error bar)
-    const { error } = await supabase.from('speech_logs').insert({
-      mode: entry.mode,
-      source: entry.alternatives.length ? 'microfoon' : 'getypt',
-      raw_transcript: entry.raw,
-      alternatives: entry.alternatives,
-      result_count: entry.count,
-      result: entry.result,
-      user_agent: typeof navigator === 'undefined' ? '' : navigator.userAgent,
-      user_email: entry.email,
-    })
-    if (error) console.warn('speech_logs', error.message)
+    const { error } = await supabase.from('speech_logs').insert(row)
+    if (error) throw error
+    speechLogWorks = true
+    speechLogError = ''
   } catch (error) {
-    console.warn('speech_logs', error)
+    if (isNetworkError(error)) {
+      // Offline: sent later with the other changes (only when the log worked before, so a missing table never blocks the queue)
+      if (speechLogWorks) enqueue({ kind: 'upsert', table: 'speech_logs', rows: [row] })
+      return
+    }
+    speechLogError = describeError(error)
+    console.warn('speech_logs', speechLogError)
   }
 }
 

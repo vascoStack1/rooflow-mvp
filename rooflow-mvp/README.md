@@ -50,3 +50,7 @@ Extra omgevingsvariabelen in Vercel (Project Settings → Environment Variables,
 | `BAUDEX_API_KEYS` | Geldige API-sleutels, komma-gescheiden (bijv. `sleutel1,sleutel2`). Een nieuwe sleutel: `openssl rand -hex 32` |
 
 Test lokaal: `npm run test:api` (handler tegen een nagebootste Supabase-client).
+
+## Spraakparser testen
+
+`npm run test:parse` scoort de spraakparser op `tests/parse-cases.json` (transcripties met verwachte velden per gebrek en per project): per veld goed/fout en een totaalscore (doel ≥ 95%). Voeg een nieuwe transcriptie uit het veld toe aan dat bestand (bijvoorbeeld uit `speech_logs`) om hem blijvend te testen. `npm run test:speech` bevat daarnaast de losse controles (codes, ontdubbelen, klankmatch).

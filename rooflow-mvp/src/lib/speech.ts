@@ -98,7 +98,23 @@ export const NUM_WORDS: Record<string, string> = {
 export const NUM_WORD_PATTERN = Object.keys(NUM_WORDS).sort((a, b) => b.length - a.length).join('|')
 
 export type Recognition = { kind: 'Merk' | 'Materiaal'; name: string; from: string }
-export type ParsedSpeech = Draft & { unknownType: string; recognized: Recognition[]; /** the component was named in the text (not only inferred from the defect words) */ named: boolean }
+/** A value the check screen offers as a tappable chip */
+export type Candidate = { value: string; label: string; category?: string }
+export type FieldKey = 'component' | 'defect' | 'action' | 'count' | 'size'
+/** Below this a field is not filled in: it stays empty and the best candidates are offered instead */
+export const CONFIDENCE_THRESHOLD = 0.8
+export type ParsedSpeech = Draft & {
+  unknownType: string
+  recognized: Recognition[]
+  /** the component was named in the text (not only inferred from the defect words) */
+  named: boolean
+  /** how sure the parser is per field (0-1); a field under CONFIDENCE_THRESHOLD is left empty */
+  confidence: Partial<Record<FieldKey, number>>
+  /** the best 3 alternatives for a field that is empty or uncertain */
+  candidates: Partial<Record<FieldKey, Candidate[]>>
+  /** the piece of the transcript this defect was made of */
+  source: string
+}
 
 export const CATEGORY_KEYWORDS: [RegExp, string][] = [
   [/^ballast/, 'Ballast'],
@@ -271,8 +287,15 @@ export function canonicalSection(name: string, sections: string[] | null | undef
 
 const SECTION_NAMES = 'noordoost|noordwest|zuidoost|zuidwest|noord|zuid|oost|west|midden|links|rechts|voorkant|achterkant|garage|aanbouw|uitbouw|hoofdgebouw'
 
-export function parseSpeech(text: string, sections: string[] | null = null): ParsedSpeech {
-  const out: ParsedSpeech = { ...EMPTY_DRAFT, count: '', unknownType: '', recognized: [], named: false }
+/**
+ * strict: stepwise and without silent guesses. First the part (sound/fuzzy over all parts), then the defect only among the
+ * defects of that part, the action only from the action list, measure and count as numbers. A field with a confidence under
+ * CONFIDENCE_THRESHOLD stays empty and gets candidates. Without strict the best guess is kept (used to group clauses).
+ */
+export function parseSpeech(text: string, sections: string[] | null = null, options: { strict?: boolean } = {}): ParsedSpeech {
+  const strict = Boolean(options.strict)
+  const out: ParsedSpeech = { ...EMPTY_DRAFT, count: '', unknownType: '', recognized: [], named: false, confidence: {}, candidates: {}, source: '' }
+  let blankComponent = false
   const extraNotes: string[] = []
   let rest = cleanSpoken(text).toLowerCase()
   // "dakvlak een/één/twee" is a number here, not the article
@@ -342,13 +365,27 @@ export function parseSpeech(text: string, sections: string[] | null = null): Par
   const actions: [RegExp, string][] = [
     [/(?<!\p{L})(?:vervang\p{L}*|(?:nieuw\p{L}*\s+)?(?:plaats|aanbrengen)\p{L}*)/u, 'Vervangen'],
     [/(?<!\p{L})(?:repar\p{L}*|herstel\p{L}*)/u, 'Repareren'],
-    [/(?<!\p{L})behandel\p{L}*/u, ACTIONS.includes('Behandelen') ? 'Behandelen' : 'Anders'],
+    [/(?<!\p{L})behandel\p{L}*/u, 'Behandelen'],
     [/(?<!\p{L})(?:reinig\p{L}*|rein(?![\p{L}])|schoonmaak\p{L}*|schoonmaken|ontstop\p{L}*|schoonvegen)/u, 'Reinigen'],
     [/(?<!\p{L})(?:controle\p{L}*|inspecteer\p{L}*|inspectie|nakijken)/u, 'Controleren'],
   ]
-  if (advice && ACTIONS.includes('Anders')) out.action = 'Anders'
+  let spokenAction = ''
+  if (advice) out.action = 'Anders'
   else for (const [pattern, action] of actions) {
-    if (take(pattern, () => { out.action = action })) break
+    if (take(pattern, (m) => { out.action = action; spokenAction = m[0] })) break
+  }
+  // The action only comes from the action list; an action that is not in the list is offered as a chip, never filled in silently
+  if (out.action) {
+    if (ACTIONS.includes(out.action) && !advice) out.confidence.action = 1
+    else {
+      const fallback = ACTIONS.includes('Anders') ? 'Anders' : ''
+      out.confidence.action = 0.5
+      out.candidates.action = fallback ? [{ value: fallback, label: fallback }] : []
+      if (strict) {
+        if (spokenAction) extraNotes.push(`Actie genoemd: ${spokenAction.trim()}`)
+        out.action = ''
+      } else out.action = fallback
+    }
   }
 
   // Properties: presets from the data file, plus material and brand
@@ -372,6 +409,7 @@ export function parseSpeech(text: string, sections: string[] | null = null): Par
   if (brandHit) out.recognized.push({ kind: 'Merk', name: brandHit.item.name, from: brandHit.from })
   // A spoken category ("ballast", "doorvoer") picks the category but does not take part in matching names and defects.
   const matchable = tokens.filter((token, index) => !consumed.has(index) && !CATEGORY_KEYWORDS.some(([pattern]) => pattern.test(token.word)))
+  const allTokens = tokens.filter((token, index) => !consumed.has(index))
   // A component that is only named as a place ("... bij de dakrand") counts less than the part the clause is about
   const where = locativeIndices(tokens)
   const isNamedBy = (entry: SpeechEntry, token: { word: string; stem: string }) => entry.nameStems.some((stem) => nameTokenMatches(token, stem))
@@ -380,6 +418,8 @@ export function parseSpeech(text: string, sections: string[] | null = null): Par
   const aboutAnother = SPEECH_INDEX.some((entry) => subjects.some((token) => isNamedBy(entry, token)) || tokens.some((token, index) => !consumed.has(index) && !where.has(index) && isSynonymFor(entry, token)))
   const namedPool = aboutAnother ? subjects : matchable
   let best: { entry: SpeechEntry; defect: number; defects: { text: string; stems: string[] }[]; score: number; named: boolean } | null = null
+  type Ranked = { entry: SpeechEntry; score: number; hit: boolean; exact: boolean; scored: { overlap: number; coverage: number }[] }
+  const ranked: Ranked[] = []
   for (const entry of SPEECH_INDEX) {
     const nameHit = new Set(namedPool.filter((token) => isNamedBy(entry, token)).map((token) => token.stem)).size
     const defects = entry.defects
@@ -389,7 +429,7 @@ export function parseSpeech(text: string, sections: string[] | null = null): Par
       for (const stem of defect.stems) {
         if (entry.nameStems.some((nameStem) => stemsMatch(stem, nameStem)) || GENERIC_DEFECT_STEMS.has(stem)) continue
         total += stemWeight(stem)
-        if (matchable.some((token) => tokenMatches(token, stem))) overlap += stemWeight(stem)
+        if (allTokens.some((token) => tokenMatches(token, stem))) overlap += stemWeight(stem)
       }
       return { overlap, coverage: total ? overlap / total : 0 }
     })
@@ -401,10 +441,13 @@ export function parseSpeech(text: string, sections: string[] | null = null): Par
     if (nameHit === 0 && !synHit && top.overlap < 1.5) continue
     // A measure in metres fits a part measured in metres: Plooivorming "4 m" is the one along the roof edge, "5 m²" the one on the roof
     const measureKind = (measure as Measure | null)?.kind
-    const kindBonus = measureKind && (measureKind === entry.component.afmeting || (measureKind === 'lxb' && entry.component.afmeting === 'oppervlakte')) ? 1.5 : 0
+    const kindBonus = measureKind && (measureKind === entry.component.afmeting || (measureKind === 'lxb' && entry.component.afmeting === 'oppervlakte')) ? (measureKind === entry.component.afmeting ? 2.5 : 1.5) : 0
     const score = nameHit * 3 + (synHit ? 3 : 0) + top.overlap + (forced === entry.category ? 2 : 0) + ((nameHit > 0 || synHit) ? kindBonus : 0)
+    const exact = synHit || namedPool.some((token) => entry.nameStems.some((stem) => tokenMatches(token, stem)))
+    ranked.push({ entry, score, hit: nameHit > 0 || synHit, exact, scored })
     if (!best || score > best.score) best = { entry, defect: bestDefect, defects, score, named: nameHit > 0 || synHit }
   }
+  ranked.sort((a, b) => b.score - a.score)
   if (best) {
     const chosen = best as { entry: SpeechEntry; defect: number; defects: { text: string; stems: string[] }[]; named: boolean }
     out.named = chosen.named
@@ -413,14 +456,43 @@ export function parseSpeech(text: string, sections: string[] | null = null): Par
     tokens.forEach((token, index) => {
       if (chosen.entry.nameStems.some((stem) => nameTokenMatches(token, stem)) || synonymHit(chosen.entry.component.label, token.word)) consumed.add(index)
     })
-    if (chosen.defect >= 0) {
+    // Confidence of the part: named by its name or a synonym = sure; only inferred from defect words = not sure;
+    // an equally good runner-up (e.g. Plooivorming on the roof or along the roof edge) = not sure
+    const top = ranked[0]
+    // A part that is really a defect type (Scheurvorming, Plooivorming) does not make a physical part (Lichtkoepels) uncertain
+    const defectLike = (item: Ranked) => item.entry.nameStems.some((stem) => DEFECT_STEM.test(stem))
+    const second = ranked.find((item) => item !== top && (item.hit || item.score >= 1.5) && !(defectLike(item) && top && !defectLike(top)))
+    let componentConfidence = chosen.named ? (top?.exact ? 0.95 : 0.85) : 0.55
+    if (second && top && top.score - second.score < 1.5) componentConfidence = Math.min(componentConfidence, 0.7)
+    out.confidence.component = componentConfidence
+    out.candidates.component = ranked.filter((item) => item.hit || item.score >= 1.5).slice(0, 3).map((item) => ({ value: item.entry.component.label, label: item.entry.component.label, category: item.entry.category }))
+    if (strict && componentConfidence < CONFIDENCE_THRESHOLD) blankComponent = true
+    // The defect only among the defects of this part; the confidence follows how much of the defect text was said
+    const ownRank = top?.entry === chosen.entry ? top : ranked.find((item) => item.entry === chosen.entry)
+    if (ownRank) {
+      const order = ownRank.scored.map((item, index) => ({ item, index })).filter(({ item }) => item.overlap > 0).sort((a, b) => b.item.overlap - a.item.overlap || b.item.coverage - a.item.coverage)
+      out.candidates.defect = order.slice(0, 3).map(({ index }) => ({ value: chosen.defects[index].text, label: chosen.defects[index].text }))
+      if (chosen.defect >= 0) {
+        const hit = ownRank.scored[chosen.defect]
+        out.confidence.defect = Math.min(1, 0.35 + 0.65 * hit.coverage + (hit.overlap >= 2 ? 0.05 : 0))
+      } else out.confidence.defect = order.length ? 0.4 : 0
+    }
+    if (strict && (chosen.defect < 0 || (out.confidence.defect ?? 1) < CONFIDENCE_THRESHOLD) && out.candidates.defect?.length) {
+      // The words are in the offered candidates and in the "source" line: they do not need to be repeated in the note
+      const stems = new Set(out.candidates.defect.flatMap((candidate) => chosen.defects.find((entry) => entry.text === candidate.value)?.stems ?? []))
+      tokens.forEach((token, index) => { if ([...stems].some((stem) => tokenMatches(token, stem) && !GENERIC_DEFECT_STEMS.has(stem))) consumed.add(index) })
+    }
+    if (chosen.defect >= 0 && !(strict && (out.confidence.defect ?? 1) < CONFIDENCE_THRESHOLD)) {
       const picked = chosen.defects[chosen.defect]
       out.defect = picked.text
       tokens.forEach((token, index) => {
         if (picked.stems.some((stem) => tokenMatches(token, stem))) consumed.add(index)
       })
     }
-  } else if (forced) out.category = forced
+  } else {
+    out.confidence.component = 0
+    if (forced) out.category = forced
+  }
   tokens.forEach((token, index) => {
     if (CATEGORY_KEYWORDS.some(([pattern]) => pattern.test(token.word))) consumed.add(index)
   })
@@ -428,7 +500,7 @@ export function parseSpeech(text: string, sections: string[] | null = null): Par
   // A defect word without a match in the list is never dropped: the check screen asks what to do with it.
   if (!out.defect) {
     const index = tokens.findIndex((token, i) => !consumed.has(i) && DEFECT_WORD.test(token.word))
-    if (index >= 0) {
+    if (index >= 0 && !(strict && out.candidates.defect?.length)) {
       out.unknownType = tokens[index].word
       consumed.add(index)
     }
@@ -456,6 +528,15 @@ export function parseSpeech(text: string, sections: string[] | null = null): Par
   out.tags = tags
 
   // Everything that remains goes to the note
+  if (out.count) out.confidence.count = 1
+  if (out.size) out.confidence.size = 1
+  if (blankComponent) {
+    // Not sure which part it is: empty, with the best candidates as chips (the category stays at what was said or the default)
+    out.component = ''
+    out.defect = ''
+    out.category = forced ?? DEFAULT_CATEGORY
+    if (!out.size) out.unit = ''
+  }
   const leftovers = tokens.filter((token, index) => !consumed.has(index) && !STOPWORDS.has(token.word) && !LEFTOVER_NOISE.has(token.word)).map((token) => token.word)
   const note = [leftovers.join(' '), ...extra].filter(Boolean).join('. ')
   out.note = note ? note.charAt(0).toUpperCase() + note.slice(1) : ''
@@ -696,7 +777,8 @@ export function parseSpeechMulti(rawText: string, sections: string[] | null = nu
     } else prefix = joined
   }
   if (prefix) units.push({ text: prefix, parsed: parseSpeech(prefix, sections) })
-  const items = mergeIdentical(units.map((unit) => unit.parsed))
+  // The final result is strict: no silent guesses, with candidates and the piece of text each defect came from
+  const items = mergeIdentical(units.map((unit) => ({ ...parseSpeech(unit.text, sections, { strict: true }), source: unit.text })))
   const section = items.find((item) => item.roofSection)?.roofSection ?? ''
   for (const item of items) if (!item.roofSection) item.roofSection = section
   return { items, skipped }
@@ -723,7 +805,7 @@ export type ProjectDraft = {
 export const EMPTY_PROJECT_DRAFT: ProjectDraft = { name: '', client: '', address: '', city: '', contact: '', phone: '', roofType: '', area: '', rgsReference: '', notes: '' }
 
 const STREET_SUFFIX = 'straat|weg|laan|plein|kade|gracht|dijk|singel|hof|pad|steeg|plantsoen|park|dreef|baan|boulevard'
-const NAME_PARTICLES = new Set(['van', 'der', 'den', 'ter', 'ten', 'aan', 'op', 'het'])
+const NAME_PARTICLES = new Set(['van', 'der', 'den', 'ter', 'ten', 'aan', 'op', 'het', 'en'])
 const capitalize = (word: string) => (word ? word.charAt(0).toUpperCase() + word.slice(1) : word)
 
 /** "VVV E", "V V E", "vve", "v.v.e." -> "VvE" */
@@ -809,7 +891,7 @@ export function parseProjectSpeech(text: string): ProjectDraft {
 
   // Name: everything before the street (after "voor"/"klant"/"projectnaam"), else the words after "voor"/"klant" up to a stop word
   const trigger = /(?<![\p{L}])(?:voor(?!\s+(?:een|dit)(?![\p{L}]))|klant(?:naam)?(?:\s+(?:is|heet))?|opdrachtgever(?:\s+(?:is|heet))?|projectnaam(?:\s+(?:is|heet))?)\s+/iu
-  const stopWords = '(?=[,.;]|\\s+(?:aan|op|in|te|bij|met|van|dak|daktype|oppervlakte|adres|contact|contactpersoon|telefoon|bitumen|epdm|pvc|is|heeft|en)(?![\\p{L}])|\\s+\\d|$)'
+  const stopWords = '(?=[,.;]|\\s+(?:aan|op|in|te|bij|met|dak|daktype|oppervlakte|adres|contact|contactpersoon|telefoon|bitumen|epdm|pvc|tpo|is|heeft|rgs)(?![\\p{L}])|\\s+\\d|$)'
   let name = ''
   const lead = before.match(trigger)
   if (street && before) {
