@@ -559,6 +559,7 @@ const KNOWN_PLACES = [
   'Alkmaar', 'Emmen', 'Delft', 'Venlo', 'Deventer', 'Sittard', 'Leeuwarden', 'Purmerend', 'Hilversum', 'Heerlen', 'Amstelveen', 'Oss', 'Roosendaal', 'Gouda', 'Hoorn', 'Volendam', 'Edam',
   'Monnickendam', 'Beemster', 'Wormerland', 'Wormer', 'Krommenie', 'Assendelft', 'Westzaan', 'Heerhugowaard', 'Den Helder', 'Schagen', 'Beverwijk', 'IJmuiden', 'Velsen', 'Castricum',
   'Heemskerk', 'Uithoorn', 'Weesp', 'Diemen', 'Naarden', 'Bussum', 'Hoogeveen', 'Lelystad', 'Harderwijk', 'Veenendaal', 'Vlaardingen', 'Schiedam', 'Spijkenisse', 'Capelle aan den IJssel',
+  'Duivendrecht', 'Ouderkerk aan de Amstel', 'Landsmeer', 'Oostzaan', 'Badhoevedorp',
 ]
 
 const STREET = /(?:straat|laan|weg|plein|gracht|singel|dijk|kade|steeg|pad|hof|dreef|plantsoen|boulevard|park)\s+\d+\s?[a-z]?(?![\p{L}\d])/iu
@@ -863,105 +864,199 @@ export function formatPhone(digits: string): string {
   return digits.trim()
 }
 
-export function parseProjectSpeech(text: string): ProjectDraft {
+type ProjectLabel = 'name' | 'client' | 'address' | 'city' | 'contact' | 'phone' | 'roofType' | 'area' | 'rgs' | 'notes'
+// Spoken field labels, also written as loose words ("object naam", "dak type"). Longest variant first.
+const PROJECT_LABELS: [ProjectLabel, string][] = [
+  ['rgs', "rgs\\s*(?:\\+|plus(?![\\p{L}]))?\\s*-?\\s*(?:(?:object\\s*-?\\s*naam|object|naam|nummer|nr\\.?|referentie|code)(?![\\p{L}]))?"],
+  ['rgs', 'object\\s*-?\\s*naam'],
+  ['name', 'project\\s*-?\\s*naam'],
+  ['client', 'opdracht\\s*-?\\s*gever|klant(?:\\s*-?\\s*naam)?'],
+  ['address', 'adres'],
+  ['city', '(?<!in\\s)(?:woon)?plaats(?:naam)?'],
+  ['contact', 'contact(?:\\s*-?\\s*persoon)?'],
+  ['phone', 'telefoon(?:\\s*-?\\s*nummer)?'],
+  ['roofType', 'dak\\s*-?\\s*type|type\\s+dak'],
+  ['area', 'oppervlakte?'],
+  ['notes', 'notities?|opmerking(?:en)?'],
+]
+const LABEL_RE = new RegExp(PROJECT_LABELS.map(([, source], index) => `(?<l${index}>(?<![\\p{L}\\d])(?:${source})(?![\\p{L}\\d]))`).join('|'), 'giu')
+const LABEL_LINK = /^[\s:.,;+-]*(?:(?:is|zijn|heet|luidt)(?![\p{L}])\s*)?/iu
+
+/**
+ * Cuts the text at every field label: a label always ends the field before it, with or without punctuation or a capital.
+ * lead = everything before the first label.
+ */
+function projectSegments(text: string): { lead: string; segments: { label: ProjectLabel; value: string }[] } {
+  const marks = [...text.matchAll(LABEL_RE)].map((match) => {
+    const index = PROJECT_LABELS.findIndex((_, i) => match.groups?.[`l${i}`] !== undefined)
+    return { label: PROJECT_LABELS[index][0], start: match.index, end: match.index + match[0].length }
+  })
+  // "dak <word>" is short for "daktype <word>", once another field or the address was said; not "het dak", "TPO dak", "dak 400 m²"
+  for (const match of text.matchAll(/(?<![\p{L}\d-])dak\s+(?:(?:is|van)\s+)?(?=\p{L})/giu)) {
+    const previous = marks.filter((mark) => mark.start < match.index).sort((a, b) => b.start - a.start)[0]
+    const lead = text.slice(0, match.index)
+    const wordBefore = lead.trim().split(' ').pop() ?? ''
+    const next = text.slice(match.index + match[0].length)
+    if (marks.some((mark) => mark.start <= match.index && match.index < mark.end) || previous?.label === 'notes') continue
+    if (!(previous && previous.label !== 'name') && !STREET.test(lead)) continue
+    if (/^(?:het|een|de|op|van|plat|platte|hellend|schuin|schuine|groen)$/iu.test(wordBefore) || ROOF_MATCHERS.some(([pattern]) => pattern.test(wordBefore.toLowerCase()))) continue
+    if (/^(?:en|met|in|te|bij|op|vierkante|meter)(?![\p{L}])/iu.test(next) || marks.some((mark) => mark.start === match.index + match[0].length)) continue
+    marks.push({ label: 'roofType', start: match.index, end: match.index + match[0].length })
+  }
+  marks.sort((a, b) => a.start - b.start)
+  return {
+    lead: text.slice(0, marks[0]?.start ?? text.length).trim(),
+    segments: marks.map((mark, i) => ({ label: mark.label, value: text.slice(mark.end, marks[i + 1]?.start ?? text.length).replace(LABEL_LINK, '').trim() })),
+  }
+}
+
+/** "sander de boer" -> "Sander de Boer" */
+const personName = (text: string) => text.split(' ').map((word) => (/^(?:van|de|der|den|ten|ter|het|'t)$/iu.test(word) ? word.toLowerCase() : capitalize(word))).join(' ')
+
+const trimEnds = (text: string) => text.replace(/^[\s.,;:]+|[\s,;:.]+$/g, '')
+
+export type ProjectParse = {
+  draft: ProjectDraft
+  /** Set when a roof type was said that is not in the list: the field stays empty, these are the nearest options */
+  roofTypeCandidates: string[] | null
+}
+
+export const parseProjectSpeech = (text: string): ProjectDraft => parseProjectDetailed(text).draft
+
+export function parseProjectDetailed(text: string): ProjectParse {
   const out: ProjectDraft = { ...EMPTY_PROJECT_DRAFT }
+  let roofTypeCandidates: string[] | null = null
   let original = normalizeVve(text.replace(/\s+/g, ' ').trim())
   original = original.replace(new RegExp(`(?<!\\p{L})(${NUM_WORD_PATTERN})\\s+komma\\s+(${NUM_WORD_PATTERN})(?!\\p{L})`, 'gu'), (_m, a: string, b: string) => `${NUM_WORDS[a.toLowerCase()]},${NUM_WORDS[b.toLowerCase()]}`)
 
-  // Phone number first (10 digits, spaces or dashes allowed): it must not end up in the area or the address
-  const phone = original.match(/(?<![\d,.])(0\d(?:[\s-]?\d){8})(?![\d])/)
-  if (phone) {
-    out.phone = formatPhone(phone[1])
-    original = original.replace(phone[0], ' ').replace(/\s+/g, ' ')
-  }
+  const { lead: rawLead, segments } = projectSegments(original)
+  // 10 digits, spaces or dashes allowed: taken out first, so it does not end up in the area or the address
+  const takePhone = (value: string) => value.replace(/(?<![\d,.])0\d(?:[\s-]?\d){8}(?!\d)/, (match) => {
+    if (!out.phone) out.phone = formatPhone(match)
+    return ' '
+  }).replace(/\s+/g, ' ').trim()
 
-  // RGS+ objectnaam (free text, letters allowed): "RGS objectnaam Blok A", "RGS nummer 123456". Ends at a stop word or a comma.
-  const rgs = original.match(/(?<![\p{L}\d])rgs\s*\+?\s*-?\s*(?:objectnaam|object|nummer|nr\.?|referentie|code)?\s*(?:is\s+)?(?=\S)/iu)
-  if (rgs && rgs.index !== undefined) {
-    const tail = original.slice(rgs.index + rgs[0].length)
-    const stopper = /^(?:in|te|contact|contactpersoon|telefoon|adres|oppervlakte|daktype|klant|opdrachtgever|voor|plaats|notitie|notities)$/iu
-    const words = tail.split(' ')
-    const taken: string[] = []
-    for (let i = 0; i < words.length && taken.length < 8; i++) {
-      const word = words[i]
-      const clean = word.replace(/[.,;]+$/, '')
-      // a number followed by a unit is the area, not part of the name
-      if (/^\d+(?:[.,]\d+)?$/.test(clean) && /^(?:vierkante|m²|m2|m|meter|cm|stuks?)$/iu.test((words[i + 1] ?? '').replace(/[.,;]+$/, ''))) break
-      if (stopper.test(clean)) break
-      taken.push(clean)
-      if (/[.,;]$/.test(word)) break
+  const stopWords = '(?=[,.;]|\\s+(?:aan|op|in|te|bij|met|dak|bitumen|epdm|pvc|tpo|is|heeft)(?![\\p{L}])|\\s+\\d|$)'
+  const upToStop = (value: string) => trimEnds(value.match(new RegExp(`^[\\p{L}0-9&'’ -]+?${stopWords}`, 'iu'))?.[0] ?? '')
+  // What a label does not use itself ("contactpersoon Jan Bakker 400 vierkante meter") is still searched for the other fields
+  const rest: string[] = []
+  let addressValue = ''
+  let cityValue = ''
+  let lead = takePhone(rawLead)
+
+  for (const { label, value: spoken } of segments) {
+    if (label === 'notes') {
+      out.notes = [out.notes, capitalize(trimEnds(spoken))].filter(Boolean).join('. ')
+      continue
     }
-    out.rgsReference = taken.join(' ').trim()
-    original = `${original.slice(0, rgs.index)} ${words.slice(taken.length).join(' ')}`.replace(/\s+/g, ' ').trim()
+    const value = takePhone(spoken)
+    if (label === 'name') lead = `voor ${value}`
+    else if (label === 'address') addressValue ||= value
+    else if (label === 'city') cityValue ||= value
+    else if (label === 'client') {
+      const client = upToStop(value)
+      out.client ||= titleName(client)
+      rest.push(value.slice(client.length))
+    } else if (label === 'contact') {
+      const person = value.match(/^(?:(?:mevrouw|meneer|de heer)\s+)?[\p{L}'’-]+(?:\s(?:van|de|der|den|ten|ter|het|'t)(?![\p{L}])){0,3}(?:\s[\p{L}'’-]+)?/iu)?.[0] ?? ''
+      const words = person.split(' ')
+      if (words.length > 1 && (/^(?:in|te|en|met|bij|op)$/iu.test(words[words.length - 1]) || pickRoofType(words[words.length - 1]))) words.pop()
+      out.contact ||= personName(words.join(' '))
+      rest.push(value.slice(words.join(' ').length))
+    } else if (label === 'rgs') {
+      const words = value.split(' ').filter(Boolean)
+      let used = 0
+      while (used < words.length) {
+        const clean = words[used].replace(/[.,;]+$/, '')
+        // a number followed by a unit is the area, not part of the name
+        if (/^\d+(?:[.,]\d+)?$/.test(clean) && /^(?:vierkante|m²|m2|m|meter|cm|stuks?)$/iu.test((words[used + 1] ?? '').replace(/[.,;]+$/, ''))) break
+        if (/^(?:in|te|voor)$/iu.test(clean)) break
+        used++
+        if (/[.,;]$/.test(words[used - 1])) break
+      }
+      out.rgsReference ||= capitalize(trimEnds(words.slice(0, used).join(' ')))
+      rest.push(words.slice(used).join(' '))
+    } else if (label === 'roofType') {
+      const [first = ''] = value.split(/[\s.,;]+/)
+      const heard = normalizeSpoken(value)
+      const listed = ROOF_TYPES.find((type) => heard.toLowerCase() === type.toLowerCase() || heard.toLowerCase().startsWith(`${type.toLowerCase()} `))
+      out.roofType ||= listed ?? pickRoofType(heard)
+      if (!out.roofType) {
+        // Said, but not in the list: never a guess, the nearest options by sound are offered
+        const key = phoneticKey(first)
+        roofTypeCandidates = ROOF_TYPES.map((type) => ({ type, distance: levenshtein(key, phoneticKey(type)) / Math.max(key.length, phoneticKey(type).length, 1) }))
+          .sort((a, b) => a.distance - b.distance).slice(0, 3).map(({ type }) => type)
+      }
+      rest.push(value.slice(first.length))
+    } else if (label === 'area') {
+      const area = value.match(/^(?:(?:van|ongeveer|circa|ca\.?|het|dak)\s+)*(\d+(?:[.,]\d+)*)/iu)
+      if (area) out.area ||= area[1]
+      rest.push(area ? value.slice(area[0].length) : value)
+    } else rest.push(value)
   }
+  if (out.roofType) roofTypeCandidates = null
 
   // Address: the word before the house number that ends in a street suffix, plus number (and addition)
   const streetRe = new RegExp(`(?<![\\p{L}'’-])([\\p{L}'’-]*?(?:${STREET_SUFFIX}))\\s+(\\d+)(?:\\s?-?\\s?([a-zA-Z]|\\d+)(?![\\p{L}\\d]))?(?![\\d,.]*\\s*(?:m²|m2|vierkante|meter|cm|m(?![\\p{L}])))`, 'iu')
-  const street = original.match(streetRe)
+  const addressSource = addressValue || lead
+  const street = addressSource.match(streetRe)
   let before = ''
-  let after = original
+  let after = addressSource
   if (street && street.index !== undefined) {
-    out.address = `${capitalize(street[1])} ${street[2]}${street[3] ? (/\d/.test(street[3]) ? `-${street[3]}` : street[3].toLowerCase()) : ''}`
-    before = original.slice(0, street.index).trim()
-    after = original.slice(street.index + street[0].length).trim()
-  } else {
-    const explicit = original.match(/adres\s+(?:is\s+)?([^,.]+?)(?=\s+(?:in|te|contact|telefoon)(?![\p{L}])|[,.]|$)/iu)
-    if (explicit) out.address = titleName(explicit[1].trim())
+    // With the label everything in front of the street word belongs to the street ("adres Eerste Dorpsstraat 5")
+    const prefix = addressValue ? trimEnds(addressSource.slice(0, street.index)) : ''
+    out.address = `${titleName(`${prefix} ${street[1]}`.trim())} ${street[2]}${street[3] ? (/\d/.test(street[3]) ? `-${street[3]}` : street[3].toLowerCase()) : ''}`
+    before = addressValue ? '' : lead.slice(0, street.index).trim()
+    after = addressSource.slice(street.index + street[0].length).trim()
+  } else if (addressValue) {
+    const explicit = addressValue.match(/^[^,.]+?(?=\s+(?:in|te)(?![\p{L}])|[,.]|$)/iu)?.[0] ?? ''
+    out.address = titleName(explicit)
+    after = trimEnds(addressValue.slice(explicit.length))
   }
 
-  // Name: everything before the street (after "voor"/"klant"/"projectnaam"), else the words after "voor"/"klant" up to a stop word
-  const trigger = /(?<![\p{L}])(?:voor(?!\s+(?:een|dit)(?![\p{L}]))|klant(?:naam)?(?:\s+(?:is|heet))?|opdrachtgever(?:\s+(?:is|heet))?|projectnaam(?:\s+(?:is|heet))?)\s+/iu
-  const stopWords = '(?=[,.;]|\\s+(?:aan|op|in|te|bij|met|dak|daktype|oppervlakte|adres|contact|contactpersoon|telefoon|bitumen|epdm|pvc|tpo|is|heeft|rgs)(?![\\p{L}])|\\s+\\d|$)'
+  // Name: what was said before the street or the first label, after "voor" / "project"
+  const nameText = before || lead
+  const trigger = nameText.match(/(?<![\p{L}])voor(?!\s+(?:een|dit)(?![\p{L}]))\s+/iu)
+  const intro = /^(?:(?:dit is|het is)\s+)?(?:een\s+|het\s+)?(?:nieuwe?\s+)?project(?![\p{L}])[\s:.,]*(?:(?:is|heet)\s+)?/iu
   let name = ''
-  const lead = before.match(trigger)
-  if (street && before) {
-    name = lead && lead.index !== undefined ? before.slice(lead.index + lead[0].length) : before.replace(/^(?:een\s+|het\s+)?(?:nieuw(?:e)?\s+)?project\s*/iu, '')
-  } else {
-    const m = original.match(new RegExp(`${trigger.source}([\\p{L}0-9&'’ -]+?)${stopWords}`, 'iu'))
-    if (m) name = m[1]
-  }
-  name = name.replace(/\b(?:contact(?:persoon)?|telefoon)\b.*$/iu, '').trim()
+  if (trigger && trigger.index !== undefined) name = nameText.slice(trigger.index + trigger[0].length)
+  else if (before || intro.test(nameText) || addressValue) name = nameText.replace(intro, '')
+  if (!before) name = upToStop(name)
+  name = trimEnds(name)
   if (name) out.name = titleName(name)
-  const explicitClient = original.match(new RegExp(`(?<![\\p{L}])(?:klant(?:naam)?|opdrachtgever)\\s+(?:is\\s+|heet\\s+)?([\\p{L}0-9&'’ -]+?)${stopWords}`, 'iu'))
-  if (explicitClient) out.client = titleName(explicitClient[1].trim())
 
-  // Place: after the address ("in Purmerend", "Purmerend"), else "in/te <Place>", else a known place anywhere
+  // Place: its label, after the address ("in Purmerend", "Purmerend"), else "in/te <Place>", else a known place anywhere
   const known = new Map(KNOWN_PLACES.map((place) => [place.toLowerCase(), place]))
   const placeFrom = (segment: string, requireMarker: boolean): string => {
     const marker = segment.match(/^(?:(?:in|te)\s+)?/iu)![0]
     if (requireMarker && !marker) return ''
     const words = segment.slice(marker.length).split(' ').filter(Boolean).slice(0, 4)
-    for (let n = Math.min(3, words.length); n >= 1; n--) {
+    for (let n = Math.min(4, words.length); n >= 1; n--) {
       const candidate = words.slice(0, n).join(' ').replace(/[.,;]+$/, '').toLowerCase()
       if (known.has(candidate)) return known.get(candidate)!
     }
     const first = words[0]
-    if (marker && first && /^\p{Lu}/u.test(first) && !/^(?:Contact|Telefoon|Adres)/iu.test(first)) {
-      const capped = [first, ...(/^\p{Lu}/u.test(words[1] ?? '') ? [words[1]] : [])]
+    if (marker && first && /^\p{Lu}/u.test(first)) {
+      const capped = [first, ...(/^\p{Lu}/u.test(words[1] ?? '') && !/[.,;]$/.test(first) && !pickRoofType(words[1]) ? [words[1]] : [])]
       return capped.join(' ').replace(/[.,;]+$/, '')
     }
     return ''
   }
-  out.city = (street ? placeFrom(after, false) : '') || placeFrom((original.match(/(?<![\p{L}])(?:in|te)\s+\S.*$/iu) ?? [''])[0], true)
-  if (!out.city) {
-    const explicitCity = original.match(/plaats\s+(?:is\s+)?(\p{Lu}[\p{L}-]+(?:\s\p{Lu}[\p{L}-]+)?)/u)
-    if (explicitCity) out.city = explicitCity[1]
-    else for (const [key, place] of known) if (new RegExp(`(?<![\\p{L}])${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')}(?![\\p{L}])`, 'iu').test(original)) { out.city = place; break }
+  const remainder = [addressValue ? lead : '', after, ...rest].filter((part) => part.trim()).join(' , ')
+  if (cityValue) {
+    out.city = placeFrom(`in ${cityValue}`, true) || personName(upToStop(cityValue))
   }
+  out.city ||= (street || addressValue ? placeFrom(after, false) : '') || placeFrom((remainder.match(/(?<![\p{L}])(?:in|te)\s+\S.*$/iu) ?? [''])[0], true)
+  if (!out.city) for (const [key, place] of known) if (hasWord(remainder, key)) { out.city = place; break }
 
-  // Roof type: one of the options in the list ("Daktype" is a choice list), also without the word "dak"
-  out.roofType = pickRoofType(original)
-
-  // Area: not the house number (the address is cut out first)
-  const areaText = `${before} ${after}`.toLowerCase().replace(/\s+/g, ' ')
-  const area = areaText.match(/(\d+(?:[.,]\d+)*)\s*(?:vierkante\s*meter|vierkante|m²|m\s*2|m(?![\p{L}]))/u) ?? areaText.match(/oppervlakte\s*(?:van\s*|is\s*)?(\d+(?:[.,]\d+)*)/)
-  if (area) out.area = /^\d{1,3}(\.\d{3})+$/.test(area[1]) ? area[1].replace(/\./g, '') : area[1].replace('.', ',')
-
-  const contact = original.match(/contact(?:persoon)?\s+(?:is\s+)?(\p{Lu}[\p{L}'’-]+(?:\s(?:van|de|der|den|ten|ter)){0,2}(?:\s\p{Lu}[\p{L}'’-]+)?)/u)
-  if (contact) out.contact = contact[1]
+  // Roof type and area without their label ("bitumen", "400 vierkante meter")
+  const loose = `${before} , ${remainder} , ${cityValue}`
+  if (!out.roofType && !roofTypeCandidates) out.roofType = pickRoofType(loose)
+  out.area ||= loose.toLowerCase().match(/(\d+(?:[.,]\d+)*)\s*(?:vierkante\s*meter|vierkante|m²|m\s*2|m(?![\p{L}]))/u)?.[1] ?? ''
+  if (out.area) out.area = /^\d{1,3}(\.\d{3})+$/.test(out.area) ? out.area.replace(/\./g, '') : out.area.replace('.', ',')
 
   out.name ||= out.client || out.address
-  return out
+  return { draft: out, roofTypeCandidates }
 }
 
 

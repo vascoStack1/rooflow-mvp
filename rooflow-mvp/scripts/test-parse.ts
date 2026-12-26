@@ -2,7 +2,7 @@
 // Scores the speech parser on tests/parse-cases.json: every expected field of every defect is one point (plus one point
 // per case for the number of defects), so you see per field what is right and wrong and one total score.
 import { readFileSync } from 'node:fs'
-import { CONFIDENCE_THRESHOLD, applyLists, defaultLists, parseProjectSpeech, parseSpeechMulti, type ProjectDraft } from '../src/lib/speech.ts'
+import { CONFIDENCE_THRESHOLD, applyLists, defaultLists, parseProjectDetailed, parseSpeechMulti, type ProjectDraft } from '../src/lib/speech.ts'
 
 const lists = defaultLists()
 // A property that was added later in "Lijsten beheren"
@@ -11,7 +11,7 @@ applyLists(lists)
 
 type Expect = { check?: string[]; sure?: string[]; candidates?: Record<string, string[]>; source?: string; roofSection?: string; category?: string; count?: string; unit?: string; component?: string; defect?: string; action?: string; tags?: string[]; noteHas?: string[]; noteNot?: string[]; size?: string; width?: string }
 type Case = { name: string; text: string; sections?: string[]; ctx?: Record<string, unknown>; items: Expect[]; skipped?: string[] }
-const data = JSON.parse(readFileSync(new URL('../tests/parse-cases.json', import.meta.url), 'utf-8')) as { defects: Case[]; projects: { text: string; want: Partial<ProjectDraft> }[] }
+const data = JSON.parse(readFileSync(new URL('../tests/parse-cases.json', import.meta.url), 'utf-8')) as { defects: Case[]; projects: { text: string; want: Partial<ProjectDraft>; check?: string[] }[] }
 
 let good = 0
 let total = 0
@@ -55,7 +55,8 @@ for (const test of data.defects) {
 }
 
 for (const test of data.projects) {
-  const got = parseProjectSpeech(test.text)
+  const { draft: got, roofTypeCandidates } = parseProjectDetailed(test.text)
+  if (test.check?.includes('roofType')) point('zekerheid', !got.roofType && Boolean(roofTypeCandidates?.length), `project "${test.text.slice(0, 40)}…" daktype moet leeg + 'Controleer' met chips zijn: kreeg '${got.roofType}' ${JSON.stringify(roofTypeCandidates)}`)
   for (const [key, value] of Object.entries(test.want)) point(`project ${key}`, got[key as keyof ProjectDraft] === value, `project "${test.text.slice(0, 40)}…" ${key}: verwacht '${value}', kreeg '${got[key as keyof ProjectDraft]}'`)
 }
 

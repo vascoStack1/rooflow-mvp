@@ -2257,3 +2257,5 @@ button.project-defect b { grid-column: 2; }
 .transcript-details textarea { width: 100%; margin: 10px 0; }
 
 .project-delete { margin-top: 18px; }
+
+.roof-type-check { padding: 10px 12px; background: var(--warning-soft); border: 2px solid var(--warning); border-radius: 12px; }

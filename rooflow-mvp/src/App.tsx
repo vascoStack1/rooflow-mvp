@@ -4,7 +4,7 @@ import { supabase, supabaseConfigured } from './lib/supabase'
 import gebrekenData from './data/gebreken.json'
 import * as db from './lib/db'
 import { compactText, type ListItem } from './lib/recognize'
-import { CONFIDENCE_THRESHOLD, mergeTranscript, termScore, canonicalSection, ROOF_TYPES, codesFor, withCodes, EMPTY_PROJECT_DRAFT, parseProjectSpeech, type ProjectDraft, parseSpeechMulti, NUM_WORDS, NUM_WORD_PATTERN, type Recognition, ACTIONS, CATEGORIES, EMPTY_DRAFT, LISTS, MATERIAL_ITEMS, BRAND_ITEMS, DEFAULT_CATEGORY, applyLists, afmetingOf, isCountable, categoryOf, componentOf, defaultLists, fmtNum, parseSpeech, unitForKind, type Afmeting, type CategoryData, type ComponentData, type Draft, type ListCategory, type ListsData, type ParsedSpeech } from './lib/speech'
+import { CONFIDENCE_THRESHOLD, mergeTranscript, termScore, canonicalSection, ROOF_TYPES, codesFor, withCodes, EMPTY_PROJECT_DRAFT, parseProjectDetailed, parseProjectSpeech, type ProjectDraft, parseSpeechMulti, NUM_WORDS, NUM_WORD_PATTERN, type Recognition, ACTIONS, CATEGORIES, EMPTY_DRAFT, LISTS, MATERIAL_ITEMS, BRAND_ITEMS, DEFAULT_CATEGORY, applyLists, afmetingOf, isCountable, categoryOf, componentOf, defaultLists, fmtNum, parseSpeech, unitForKind, type Afmeting, type CategoryData, type ComponentData, type Draft, type ListCategory, type ListsData, type ParsedSpeech } from './lib/speech'
 import { addDays, deleteAppointment, getAppointments, isoWeekNumber, parseISODate, saveAppointment, startOfWeek, toISODate, type Appointment } from './agendaService'
 
 type Screen =
@@ -1340,7 +1340,9 @@ function AppointmentEditor({
   )
 }
 
-function ProjectForm({ draft, onChange }: { draft: ProjectDraft; onChange: (draft: ProjectDraft) => void }) {
+/** roofTypeCandidates: a roof type was spoken that is not in the list; the field is yellow with these chips until one is chosen */
+function ProjectForm({ draft, onChange, roofTypeCandidates = null }: { draft: ProjectDraft; onChange: (draft: ProjectDraft) => void; roofTypeCandidates?: string[] | null }) {
+  const checkRoofType = roofTypeCandidates !== null && !draft.roofType
   const set = (patch: Partial<ProjectDraft>) => onChange({ ...draft, ...patch })
   const field = (id: keyof ProjectDraft, label: string, extra: { type?: string; inputMode?: 'decimal' | 'tel'; list?: string; autoComplete?: string } = {}) => (
     <label className="login-field" htmlFor={`pf-${id}`}>
@@ -1356,15 +1358,18 @@ function ProjectForm({ draft, onChange }: { draft: ProjectDraft; onChange: (draf
       {field('city', 'Plaats')}
       {field('contact', 'Contactpersoon')}
       {field('phone', 'Telefoon', { type: 'tel', inputMode: 'tel' })}
-      <label className="login-field" htmlFor="pf-roofType">
-        <span>Daktype</span>
-        <select id="pf-roofType" value={draft.roofType} onChange={(event) => set({ roofType: event.target.value })}>
-          <option value="">Kies een daktype</option>
-          {/* A type that is no longer in the list (older projects) stays selectable */}
-          {draft.roofType && !ROOF_TYPES.some((type) => type.toLowerCase() === draft.roofType.toLowerCase()) && <option value={draft.roofType}>{draft.roofType}</option>}
-          {ROOF_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
-        </select>
-      </label>
+      <div className={checkRoofType ? 'roof-type-check' : undefined}>
+        <label className="login-field" htmlFor="pf-roofType">
+          <span>Daktype{checkRoofType && <CheckTag />}</span>
+          <select id="pf-roofType" value={draft.roofType} onChange={(event) => set({ roofType: event.target.value })}>
+            <option value="">Kies een daktype</option>
+            {/* A type that is no longer in the list (older projects) stays selectable */}
+            {draft.roofType && !ROOF_TYPES.some((type) => type.toLowerCase() === draft.roofType.toLowerCase()) && <option value={draft.roofType}>{draft.roofType}</option>}
+            {ROOF_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
+          </select>
+        </label>
+        {checkRoofType && <CandidateChips candidates={roofTypeCandidates.map((type) => ({ value: type, label: type }))} onPick={(candidate) => set({ roofType: candidate.value })} />}
+      </div>
       {field('area', 'Oppervlakte (m²)', { inputMode: 'decimal' })}
       {field('rgsReference', 'RGS+ objectnaam (optioneel)')}
       <label className="login-field wide" htmlFor="pf-notes">
@@ -1865,6 +1870,7 @@ function App() {
   const lastDefects = useRef<Defect[] | null>(null)
   const wasOffline = useRef(false)
   const [projectDraft, setProjectDraft] = useState<ProjectDraft>(EMPTY_PROJECT_DRAFT)
+  const [roofTypeCandidates, setRoofTypeCandidates] = useState<string[] | null>(null)
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [weekOffset, setWeekOffset] = useState(0)
   const [editor, setEditor] = useState<EditorInit | null>(null)
@@ -3099,7 +3105,7 @@ function App() {
     content = (
       <div className="screen-content project-screen">
         <SectionTitle eyebrow="Controle" title="Klopt dit zo?" intro="Pas de herkende velden aan als dat nodig is." />
-        <ProjectForm draft={projectDraft} onChange={setProjectDraft} />
+        <ProjectForm draft={projectDraft} onChange={setProjectDraft} roofTypeCandidates={roofTypeCandidates} />
         {!projectDraft.name.trim() && <div className="required-note">Vul een projectnaam in.</div>}
         <Button icon="check" disabled={!projectDraft.name.trim()} onClick={saveProject}>Bevestig</Button>
         <Button variant="secondary" onClick={startProjectVoice}>Opnieuw inspreken</Button>
@@ -3428,7 +3434,7 @@ function App() {
     )
   } else if (screen === 'e-transcript') {
     const found = voiceMode === 'project'
-      ? Object.entries(parseProjectSpeech(transcript)).filter(([key, value]) => ['client', 'address', 'roofType', 'area', 'contact', 'phone'].includes(key) && value).length
+      ? Object.entries(parseProjectSpeech(transcript)).filter(([key, value]) => ['client', 'address', 'city', 'roofType', 'area', 'contact', 'phone', 'rgsReference', 'notes'].includes(key) && value).length
       : Object.entries(parseSpeechMulti(transcript, sectionNames, speechContext).items[0] ?? parseSpeech('', sectionNames)).filter(([key, value]) => ['roofSection', 'component', 'defect', 'action', 'size', 'material', 'brand', 'tags', 'count', 'unknownType', 'note'].includes(key) && (Array.isArray(value) ? value.length > 0 : value)).length
     content = (
       <div className="screen-content">
@@ -3441,7 +3447,8 @@ function App() {
         <div className="button-stack">
           <Button disabled={!transcript.trim()} onClick={() => {
             if (voiceMode === 'project') {
-              const parsedProject = parseProjectSpeech(transcript)
+              const { draft: parsedProject, roofTypeCandidates: roofTypes } = parseProjectDetailed(transcript)
+              setRoofTypeCandidates(roofTypes)
               void db.logSpeech({ mode: 'project', raw: transcript, alternatives: altLogRef.current, count: 1, email: session?.email ?? '', result: [parsedProject], stopReason: stopInfoRef.current.reason, seconds: stopInfoRef.current.seconds })
               setProjectDraft(parsedProject)
               navigate('project-check')

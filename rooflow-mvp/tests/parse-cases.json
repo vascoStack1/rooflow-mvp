@@ -1632,6 +1632,71 @@
     "name": "Bakkerij Smit en Zn",
     "address": "Havenstraat 3"
    }
+  },
+  {
+   "text": "project Stichting van Gogh en Sonne Adres dorpsplein 60 in Duivendrecht opdrachtgever woningstichting eigen haard contactpersoon Sander de Boer telefoon 06 12 34 56 78 dak Buen RGS object naam dorpshuis Duivendrecht oppervlakte 450 vierkante meter notities sleutel bij de receptie en dakluik via trappenhuis B",
+   "want": {
+    "name": "Stichting van Gogh en Sonne",
+    "address": "Dorpsplein 60",
+    "city": "Duivendrecht",
+    "client": "Woningstichting Eigen Haard",
+    "contact": "Sander de Boer",
+    "phone": "06 12 34 56 78",
+    "roofType": "",
+    "rgsReference": "Dorpshuis Duivendrecht",
+    "area": "450",
+    "notes": "Sleutel bij de receptie en dakluik via trappenhuis B"
+   },
+   "check": [
+    "roofType"
+   ]
+  },
+  {
+   "text": "Projectnaam VvE Zon Opdrachtgever Beheer BV Plaats Hoorn Adres Kerkstraat 4 Dak type EPDM Object-naam Blok C Opmerkingen hond op het dak",
+   "want": {
+    "name": "VvE Zon",
+    "client": "Beheer BV",
+    "city": "Hoorn",
+    "address": "Kerkstraat 4",
+    "roofType": "EPDM",
+    "rgsReference": "Blok C",
+    "notes": "Hond op het dak"
+   }
+  },
+  {
+   "text": "nieuw project voor VvE Zon Dorpsweg 7 in Edam daktype riet oppervlakte 1.200 opmerking bellen vooraf RGS objectnaam toren contact jan bakker",
+   "want": {
+    "name": "VvE Zon",
+    "address": "Dorpsweg 7",
+    "city": "Edam",
+    "roofType": "",
+    "area": "1200",
+    "notes": "Bellen vooraf",
+    "rgsReference": "Toren",
+    "contact": "Jan Bakker"
+   },
+   "check": [
+    "roofType"
+   ]
+  },
+  {
+   "text": "project VvE Damrak adres Damrak 1 in Amsterdam contactpersoon Jan Bakker bitumen dak 300 vierkante meter",
+   "want": {
+    "name": "VvE Damrak",
+    "address": "Damrak 1",
+    "city": "Amsterdam",
+    "contact": "Jan Bakker",
+    "roofType": "Bitumen",
+    "area": "300"
+   }
+  },
+  {
+   "text": "Nieuw project voor Dak Beheer Noord in Hoorn",
+   "want": {
+    "name": "Dak Beheer Noord",
+    "city": "Hoorn",
+    "roofType": ""
+   }
   }
  ]
 }
