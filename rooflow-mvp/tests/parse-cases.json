@@ -1336,6 +1336,142 @@
      }
     }
    ]
+  },
+  {
+   "name": "iPhone-transcriptie D ('Naast is er', geen 'repareren' na het eerste gebrek): 10 gebreken",
+   "text": "Dakvlak één het bitumen dak vertoont mud curling over ongeveer vijf vierkante meter Naast is er pimpling zichtbaar bij de dakrand ongeveer twee vierkante meter behandelen drie tegels liggen los bij de opstand vervangen de dakrand is over 6 m beschadigd repareren Twee lichtkoepels vertonen scheurvorming vervangen er is plooivorming in de dakbedekking over 4 m repareren de hemelwater afvoer is vervuil reinigen bij de ontluchting is het kitwerk vergaan repareren verder is er vervuiling op het hele dakvlak ongeveer 20 vierkante meter reinigen tot slot ligt er vier tegels los bij de ingang vervangen",
+   "sections": [
+    "Dakvlak 1",
+    "Dakvlak 2"
+   ],
+   "items": [
+    {
+     "component": "Mudcurling",
+     "roofSection": "Dakvlak 1",
+     "size": "5",
+     "unit": "m²",
+     "action": "",
+     "check": [
+      "action"
+     ]
+    },
+    {
+     "component": "Pimpling",
+     "roofSection": "Dakvlak 1",
+     "size": "2",
+     "unit": "m²",
+     "action": "Behandelen"
+    },
+    {
+     "component": "Tegels",
+     "roofSection": "Dakvlak 1",
+     "count": "3",
+     "action": "Vervangen"
+    },
+    {
+     "component": "Randafwerkingsprofielen",
+     "roofSection": "Dakvlak 1",
+     "size": "6",
+     "unit": "m¹",
+     "action": "Repareren"
+    },
+    {
+     "component": "Lichtkoepels",
+     "roofSection": "Dakvlak 1",
+     "count": "2",
+     "action": "Vervangen"
+    },
+    {
+     "component": "Plooivorming",
+     "roofSection": "Dakvlak 1",
+     "size": "4",
+     "unit": "m¹",
+     "action": "Repareren"
+    },
+    {
+     "component": "Hemelwaterafvoeren",
+     "roofSection": "Dakvlak 1",
+     "action": "Reinigen"
+    },
+    {
+     "component": "Vloeibare afdichting / kitwerk",
+     "roofSection": "Dakvlak 1",
+     "action": "Repareren"
+    },
+    {
+     "component": "Vervuiling",
+     "roofSection": "Dakvlak 1",
+     "size": "20",
+     "unit": "m²",
+     "action": "Reinigen"
+    },
+    {
+     "component": "Tegels",
+     "roofSection": "Dakvlak 1",
+     "count": "4",
+     "action": "Vervangen"
+    }
+   ]
+  },
+  {
+   "name": "maat + 'ook', één actie: twee gebreken",
+   "text": "mudcurling over 5 vierkante meter ook pimpling bij de dakrand 2 vierkante meter behandelen",
+   "items": [
+    {
+     "component": "Mudcurling",
+     "size": "5",
+     "action": "",
+     "check": [
+      "action"
+     ]
+    },
+    {
+     "component": "Pimpling",
+     "size": "2",
+     "action": "Behandelen"
+    }
+   ]
+  },
+  {
+   "name": "tweede gebrekwoord na een maat, zonder verbindingswoord",
+   "text": "de lichtkoepel is gescheurd 2 vierkante meter er is vervuiling 8 vierkante meter reinigen",
+   "items": [
+    {
+     "component": "Lichtkoepels",
+     "action": ""
+    },
+    {
+     "component": "Vervuiling",
+     "size": "8",
+     "action": "Reinigen"
+    }
+   ]
+  },
+  {
+   "name": "'6 m beschadigd' blijft één gebrek",
+   "text": "de dakrand is over 6 m beschadigd repareren de afvoer is verstopt reinigen",
+   "items": [
+    {
+     "component": "Randafwerkingsprofielen",
+     "size": "6",
+     "action": "Repareren"
+    },
+    {
+     "component": "Hemelwaterafvoeren",
+     "action": "Reinigen"
+    }
+   ]
+  },
+  {
+   "name": "'naast de dakrand' blijft een plaats",
+   "text": "drie tegels liggen los naast de dakrand vervangen",
+   "items": [
+    {
+     "component": "Tegels",
+     "count": "3",
+     "action": "Vervangen"
+    }
+   ]
   }
  ],
  "projects": [

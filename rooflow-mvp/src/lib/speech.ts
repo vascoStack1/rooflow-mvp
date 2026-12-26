@@ -264,6 +264,8 @@ export function normalizeSpoken(text: string): string {
     .replace(/(?<![\p{L}])pimp\p{L}{0,6}(?:\s+ink\.?|\s+inc\.?)?(?![\p{L}])/giu, 'pimpling')
     // Dakrand: "dak rand" ("de krant" / "klant" only with a measure or defect next to it: see repairSpoken)
     .replace(/(?<![\p{L}])dak\s+rand(?![\p{L}])/giu, 'dakrand')
+    // "Naast is er" is a cut-off "Daarnaast is er", not a place ("naast de dakrand")
+    .replace(/(?<![\p{L}])naast(?=\s+(?:is|zijn|zit|zitten|ligt|liggen|zie)(?![\p{L}]))/giu, 'daarnaast')
     // Bitumen: "bit endt", "bit ent"
     .replace(/(?<![\p{L}])bit\s+en(?:d)?t(?![\p{L}])/giu, 'bitumen')
     // "losliggen", "los liggend" = "liggen los"
@@ -621,6 +623,10 @@ function splitAtComponents(clause: string): string[] {
   const starts: { index: number; key: string }[] = []
   words.forEach((word, index) => {
     const key = componentKeyOfWord(word.replace(/[.,;:!?]+$/g, ''))
+    // "los naast de dakrand": a part that only says where it is does not start a new defect
+    let before = index - 1
+    while (before >= 0 && LOCATIVE_FILLERS.has(words[before].toLowerCase())) before--
+    if (starts.length && before >= 0 && LOCATIVE_PREPOSITIONS.has(words[before].toLowerCase())) return
     if (key && key !== starts[starts.length - 1]?.key) starts.push({ index, key })
   })
   if (starts.length < 2) return [clause]
@@ -650,9 +656,16 @@ const ACTION_TAIL = new Set(['worden', 'wordt', 'moeten', 'moet', 'te', 'zullen'
  * next defect begins. "worden" and "drie stuks" right after the action still belong to the defect before it.
  * Only used when the text has two or more actions.
  */
-function splitAtActions(sentence: string): string[] {
+function splitAtActions(sentence: string): { text: string; own: boolean }[] {
   const words = sentence.split(' ').filter(Boolean)
-  const pieces: string[] = []
+  // own: a second defect after a measure, a defect by itself even when no part is named in it
+  const pieces: { text: string; own: boolean }[] = []
+  let own = false
+  const push = (text: string, nextOwn = false) => { pieces.push({ text, own }); own = nextOwn }
+  const isDefectWord = (raw: string) => {
+    const w = raw.replace(/[.,;:!?]+$/, '').toLowerCase()
+    return DEFECT_WORD.test(w) || DEFECT_WORD.test(stemWord(w)) || DEFECT_STEM.test(w) || stemWord(w) === 'los'
+  }
   let from = 0
   let actions = 0
   for (let i = 0; i < words.length; i++) {
@@ -662,20 +675,25 @@ function splitAtActions(sentence: string): string[] {
     if (connector && i > from && i > 0 && !ACTION_WORD.test((words[i - 1] ?? '').toLowerCase())) {
       const before = words.slice(from, i).join(' ')
       // only when there is something in front that is not itself already finished by an action
-      if (before.trim()) { pieces.push(before); from = i; actions += 0.5 }
+      if (before.trim()) { push(before); from = i; actions += 0.5 }
     }
     // The end of a measure ("vijf vierkante meter", "6 m") followed by another part or a defect word: the next defect begins
     if (/^(?:meter|m|m²|m2|cm|centimeters?)$/iu.test(word) && i > from && (/^\d/.test(words[i - 1] ?? '') || /^vierkante$/iu.test(words[i - 1] ?? '') || NUM_WORDS[(words[i - 1] ?? '').toLowerCase()])) {
-      const here = words.slice(from, i).map((w) => componentKeyOfWord(w.replace(/[.,;:!?]+$/, ''))).find(Boolean)
-      let next = ''
-      for (let k = i + 1; k < Math.min(words.length, i + 5); k++) {
+      const here = words.slice(from, i).map((w) => componentKeyOfWord(w.replace(/[.,;:!?]+$/, ''))).find(Boolean) ?? ''
+      // "6 m beschadigd" describes the same defect; only a SECOND defect word after the measure is a new one
+      const hasDefect = words.slice(from, i).some(isDefectWord)
+      let next: 'part' | 'defect' | '' = ''
+      let joined = false
+      for (let k = i + 1; k < Math.min(words.length, i + 6); k++) {
         const w = words[k].replace(/[.,;:!?]+$/, '').toLowerCase()
         if (LOCATIVE_PREPOSITIONS.has(w) || ACTION_WORD.test(w)) break
-        next = componentKeyOfWord(w) || (DEFECT_WORD.test(w) ? 'defect' : '')
-        if (next) break
+        if (w === 'en') joined = true
+        const key = componentKeyOfWord(w)
+        if (key) { if (key !== here && (here || hasDefect)) next = 'part'; break }
+        if (isDefectWord(w)) { if (hasDefect && !joined) next = 'defect'; break }
       }
-      if (here && next && next !== here && next !== 'defect') {
-        pieces.push(words.slice(from, i + 1).join(' '))
+      if (next) {
+        push(words.slice(from, i + 1).join(' '), next === 'defect')
         from = i + 1
         actions += 1
         continue
@@ -686,12 +704,12 @@ function splitAtActions(sentence: string): string[] {
     while (end < words.length && ACTION_TAIL.has(words[end].toLowerCase())) end++
     if (end + 1 < words.length && (NUM_WORDS[words[end].toLowerCase()] || /^\d+$/.test(words[end])) && /^(?:stuks?|keer)$/iu.test(words[end + 1])) end += 2
     actions++
-    pieces.push(words.slice(from, end).join(' '))
+    push(words.slice(from, end).join(' '))
     from = end
     i = end - 1
   }
-  if (from < words.length) pieces.push(words.slice(from).join(' '))
-  return actions >= 2 ? pieces.filter(Boolean) : [sentence]
+  if (from < words.length) push(words.slice(from).join(' '))
+  return actions >= 2 ? pieces.filter((piece) => piece.text) : [{ text: sentence, own: false }]
 }
 
 /** Groups the clauses of one sentence per named component. One group = the sentence is about one part. */
@@ -701,9 +719,9 @@ function clauseGroups(sentence: string, sections: string[] | null): string[] {
   if (byAction.length >= 2) {
     const groups: string[] = []
     let leading = ''
-    for (const piece of byAction) {
+    for (const { text: piece, own } of byAction) {
       const parsed = parseSpeech(piece, sections)
-      if (parsed.named && parsed.component) { groups.push(`${leading} ${piece}`.trim()); leading = '' }
+      if ((parsed.named && parsed.component) || own) { groups.push(`${leading} ${piece}`.trim()); leading = '' }
       else if (groups.length) groups[groups.length - 1] = `${groups[groups.length - 1]} ${piece}`
       else leading = `${leading} ${piece}`.trim()
     }
@@ -779,6 +797,8 @@ export function parseSpeechMulti(rawText: string, sections: string[] | null = nu
   if (prefix) units.push({ text: prefix, parsed: parseSpeech(prefix, sections) })
   // The final result is strict: no silent guesses, with candidates and the piece of text each defect came from
   const items = mergeIdentical(units.map((unit) => ({ ...parseSpeech(unit.text, sections, { strict: true }), source: unit.text })))
+  // No action was said: the action stays empty and is marked "Controleer"
+  for (const item of items) if (!item.action && item.confidence.action === undefined) item.confidence.action = 0
   const section = items.find((item) => item.roofSection)?.roofSection ?? ''
   for (const item of items) if (!item.roofSection) item.roofSection = section
   return { items, skipped }
